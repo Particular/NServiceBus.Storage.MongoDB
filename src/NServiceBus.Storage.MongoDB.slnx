@@ -14,4 +14,5 @@
   </Folder>
   <Project Path="NServiceBus.Storage.MongoDB.TransactionalSession/NServiceBus.Storage.MongoDB.TransactionalSession.csproj" />
   <Project Path="NServiceBus.Storage.MongoDB/NServiceBus.Storage.MongoDB.csproj" />
+  <Project Path="TrimmedEndpoint/TrimmedEndpoint.csproj" />
 </Solution>

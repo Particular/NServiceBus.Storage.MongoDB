@@ -37,11 +37,9 @@ sealed class SagaStorage : Feature
             context.AddInstaller<SagaInstaller>();
         }
 
-        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.Sagas", new
-        {
-            VersionElement = versionElementName,
-            ClassMappings = classMappings
-        });
+        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.Sagas",
+            new SagaStartupDiagnostics(versionElementName, classMappings),
+            StartupDiagnosticsJsonContext.Default.SagaStartupDiagnostics);
     }
 
     internal readonly struct MappingMetadata(string sagaEntity, bool usesDefaultClassMap)

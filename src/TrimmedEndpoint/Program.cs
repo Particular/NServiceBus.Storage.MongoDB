@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MongoDB.Driver;
 using NServiceBus.Features;
 using NServiceBus.Installation;
 using NServiceBus.MessageMutator;
@@ -21,12 +22,14 @@ configuration.UseSerialization<SystemJsonSerializer>().Options(new JsonSerialize
 });
 var storageDirectory = Path.Combine(Path.GetTempPath(), "nservicebus-learning-trimmed");
 configuration.UseTransport<LearningTransport>().StorageDirectory(storageDirectory);
-configuration.UsePersistence<LearningPersistence>();
-// The learning saga persister serializes saga data with System.Text.Json; provide source-generated metadata for AOT.
-configuration.GetSettings().Set("LearningSagaPersistence.SerializerOptions", new JsonSerializerOptions
-{
-    TypeInfoResolver = SagaDataJsonContext.Default
-});
+
+const string databaseName = "TrimmedEndpoint";
+var connectionString = Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString");
+var mongoClient = string.IsNullOrWhiteSpace(connectionString) ? new MongoClient() : new MongoClient(connectionString);
+await mongoClient.DropDatabaseAsync(databaseName);
+configuration.UsePersistence<MongoPersistence>()
+    .MongoClient(mongoClient)
+    .DatabaseName(databaseName);
 
 // Only send-only message types need explicit registration: types handled by AddHandler/AddSaga are
 // registered by the generated code, and duplicating them here would mask failures in that automatic path.
@@ -81,6 +84,7 @@ catch (Exception ex)
 }
 
 await endpoint.Stop();
+await mongoClient.DropDatabaseAsync(databaseName);
 
 var startupDiagnosticsVerified = false;
 if (startupDiagnostics is not null)
@@ -329,10 +333,5 @@ public partial class TrimmedEndpointJsonContext : JsonSerializerContext
 
 [JsonSerializable(typeof(TrimmedScenarioDiagnostics))]
 public partial class TrimmedScenarioJsonContext : JsonSerializerContext
-{
-}
-
-[JsonSerializable(typeof(OrderSagaData))]
-public partial class SagaDataJsonContext : JsonSerializerContext
 {
 }

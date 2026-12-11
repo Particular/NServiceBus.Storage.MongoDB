@@ -47,14 +47,9 @@ sealed class OutboxStorage : Feature
             context.AddInstaller<OutboxInstaller>();
         }
 
-        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.Outbox", new
-        {
-            UsesDefaultClassMap = usesDefaultClassMap,
-#pragma warning disable IDE0037
-            TimeToKeepDeduplicationData = configuration.TimeToKeepDeduplicationData,
-#pragma warning restore IDE0037
-            UsesReadFallback = configuration.ReadFallbackEnabled
-        });
+        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.Outbox",
+            new OutboxStartupDiagnostics(usesDefaultClassMap, configuration.TimeToKeepDeduplicationData, configuration.ReadFallbackEnabled),
+            StartupDiagnosticsJsonContext.Default.OutboxStartupDiagnostics);
     }
 
     internal static bool RegisterOutboxClassMappings()

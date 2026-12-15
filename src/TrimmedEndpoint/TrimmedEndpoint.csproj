@@ -19,6 +19,9 @@
   <ItemGroup>
     <!-- Temporary -->
     <PackageReference Include="NServiceBus" Version="10.3.0-alpha.4" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\NServiceBus.Storage.MongoDB\NServiceBus.Storage.MongoDB.csproj" />
   </ItemGroup>
 

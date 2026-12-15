@@ -40,7 +40,7 @@ class OutboxPersister : IOutboxStorage
         return outboxRecord != null
             ? new OutboxMessage(outboxRecordId.MessageId,
                 outboxRecord.TransportOperations?.Select(op => op.ToTransportType()).ToArray() ?? [])
-            : null!;
+            : null;
     }
 
     OutboxRecordId CreateOutboxRecordId(string messageId) => new() { MessageId = messageId, PartitionKey = partitionKey };

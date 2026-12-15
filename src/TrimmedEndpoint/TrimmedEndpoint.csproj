@@ -26,6 +26,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The driver locates BSON serializer constructors through reflection. -->
+    <TrimmerRootAssembly Include="MongoDB.Bson" />
+  </ItemGroup>
+
+  <ItemGroup>
     <RuntimeHostConfigurationOption Include="NServiceBus.Core.Hosting.UseV2DeterministicGuid" Value="true" />
   </ItemGroup>
 

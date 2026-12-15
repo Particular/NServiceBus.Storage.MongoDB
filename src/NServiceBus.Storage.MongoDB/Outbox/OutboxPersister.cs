@@ -39,7 +39,7 @@ class OutboxPersister : IOutboxStorage
 
         return outboxRecord != null
             ? new OutboxMessage(outboxRecordId.MessageId,
-                outboxRecord.TransportOperations?.Select(op => op.ToTransportType()).ToArray() ?? Array.Empty<TransportOperation>())
+                outboxRecord.TransportOperations?.Select(op => op.ToTransportType()).ToArray() ?? [])
             : null!;
     }
 

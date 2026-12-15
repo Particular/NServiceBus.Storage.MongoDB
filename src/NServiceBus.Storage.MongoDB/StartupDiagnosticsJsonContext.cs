@@ -13,4 +13,4 @@ record StorageSessionStartupDiagnostics(bool UseTransaction);
 [JsonSerializable(typeof(SagaStartupDiagnostics))]
 [JsonSerializable(typeof(OutboxStartupDiagnostics))]
 [JsonSerializable(typeof(StorageSessionStartupDiagnostics))]
-partial class StartupDiagnosticsJsonContext : JsonSerializerContext;
+sealed partial class StartupDiagnosticsJsonContext : JsonSerializerContext;

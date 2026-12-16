@@ -21,7 +21,7 @@ class OutboxPersister : IOutboxStorage
         this.readFallbackEnabled = readFallbackEnabled;
     }
 
-    public async Task<OutboxMessage> Get(string messageId, ContextBag context,
+    public async Task<OutboxMessage?> Get(string messageId, ContextBag context,
         CancellationToken cancellationToken = default)
     {
         var outboxRecordId = CreateOutboxRecordId(messageId);
@@ -39,8 +39,8 @@ class OutboxPersister : IOutboxStorage
 
         return outboxRecord != null
             ? new OutboxMessage(outboxRecordId.MessageId,
-                outboxRecord.TransportOperations?.Select(op => op.ToTransportType()).ToArray())
-            : null!;
+                outboxRecord.TransportOperations?.Select(op => op.ToTransportType()).ToArray() ?? [])
+            : null;
     }
 
     OutboxRecordId CreateOutboxRecordId(string messageId) => new() { MessageId = messageId, PartitionKey = partitionKey };

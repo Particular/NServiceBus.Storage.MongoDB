@@ -161,6 +161,7 @@ public class OutboxSerializationCompatibilityTests
             Assert.That(selected["StorageTransportOperation.Body"].AsString, Is.EqualTo("ReadonlyMemorySerializer`1"));
             Assert.That(selected["StorageTransportOperation.Options"].AsString, Is.EqualTo("DictionaryInterfaceImplementerSerializer`1"));
             Assert.That(selected["StorageTransportOperation.Headers"].AsString, Is.EqualTo("DictionaryInterfaceImplementerSerializer`1"));
+            Assert.That(result["outboxProviderRegistrations"].AsInt32, Is.EqualTo(simulateNativeAot ? 1 : 0));
         }
     }
 
@@ -357,8 +358,17 @@ static class OutboxSerializationCompatibilityScenario
         Configure(simulateNativeAot);
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(OutboxStorage.RegisterOutboxClassMappings)));
         _ = OutboxStorage.RegisterOutboxClassMappings();
-        return await Exercise(connectionString);
+        var result = BsonSerializer.Deserialize<BsonDocument>(await Exercise(connectionString));
+        result["outboxProviderRegistrations"] = OutboxProviderRegistrations();
+        return result.ToBson();
     }
+
+    // The registry does not expose its providers.
+    static int OutboxProviderRegistrations() =>
+        ((IEnumerable<IBsonSerializationProvider>)typeof(BsonSerializerRegistry)
+            .GetField("_serializationProviders", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(BsonSerializer.SerializerRegistry)!)
+        .Count(provider => provider is OutboxSerializationProvider);
 
     public static async Task<byte[]> ClassMapsCreatedOnce(string? connectionString, bool simulateNativeAot)
     {

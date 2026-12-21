@@ -5,7 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using global::MongoDB.Bson.Serialization;
 using global::MongoDB.Driver;
 
-// The outbox paths taken when RuntimeFeature.IsDynamicCodeSupported is false; docs/README.md#outbox-serialization lists what they do not support.
+// The outbox paths taken when RuntimeFeature.IsDynamicCodeSupported is false; docs/outbox.md#outbox-serialization lists what they do not support.
 static class OutboxNativeAot
 {
     // Set only by tests, to run these paths under the JIT.

@@ -20,7 +20,7 @@ using NUnit.Framework;
 public class OutboxCustomClassMapTests
 {
     [Test]
-    public async Task Should_use_element_names_from_user_registered_class_maps()
+    public async Task Should_use_element_names_from_user_registered_class_maps([Values] bool isDynamicCodeSupported)
     {
         // ClientProvider registers the default outbox maps in the default load context.
         var loadContext = new IsolatedLoadContext(nameof(OutboxCustomClassMapTests), TestContext.CurrentContext.TestDirectory);
@@ -31,7 +31,7 @@ public class OutboxCustomClassMapTests
                 .GetType(typeof(CustomOutboxClassMapScenario).FullName!, throwOnError: true)!;
             var run = scenarioType.GetMethod(nameof(CustomOutboxClassMapScenario.Run))!;
 
-            result = BsonDocument.Parse(await (Task<string>)run.Invoke(null, [Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString")])!);
+            result = BsonDocument.Parse(await (Task<string>)run.Invoke(null, [Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString"), isDynamicCodeSupported])!);
         }
         finally
         {
@@ -59,8 +59,13 @@ public class OutboxCustomClassMapTests
 
 static class CustomOutboxClassMapScenario
 {
-    public static async Task<string> Run(string? connectionString)
+    public static async Task<string> Run(string? connectionString, bool isDynamicCodeSupported)
     {
+        if (!isDynamicCodeSupported)
+        {
+            NativeAotSimulation.Enable();
+        }
+
         BsonClassMap.RegisterClassMap<OutboxRecordId>(cm =>
         {
             cm.MapMember(x => x.PartitionKey).SetElementName("p");

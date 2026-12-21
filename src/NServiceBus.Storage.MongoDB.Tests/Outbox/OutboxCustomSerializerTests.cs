@@ -33,9 +33,9 @@ public class OutboxCustomSerializerTests
     }
 
     [Test]
-    public async Task Should_use_a_user_registered_transport_operation_serializer()
+    public async Task Should_use_a_user_registered_transport_operation_serializer([Values] bool isDynamicCodeSupported)
     {
-        var result = await RunIsolated(nameof(CustomOutboxSerializerScenario.WithTransportOperationSerializer));
+        var result = await RunIsolated(nameof(CustomOutboxSerializerScenario.WithTransportOperationSerializer), isDynamicCodeSupported);
 
         using (Assert.EnterMultipleScope())
         {
@@ -78,8 +78,13 @@ static class CustomOutboxSerializerScenario
         return StoreAndRead(connectionString);
     }
 
-    public static Task<string> WithTransportOperationSerializer(string? connectionString)
+    public static Task<string> WithTransportOperationSerializer(string? connectionString, bool isDynamicCodeSupported)
     {
+        if (!isDynamicCodeSupported)
+        {
+            NativeAotSimulation.Enable();
+        }
+
         BsonSerializer.RegisterSerializer(new MessageIdAndBodySerializer());
         return StoreAndRead(connectionString);
     }

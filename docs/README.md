@@ -85,7 +85,7 @@ The registry asks the most recently registered provider first and caches the fir
 
 The selected serializer can therefore depend on registration order and on earlier lookups. When one of the six types requires a custom representation, register its serializer with `BsonSerializer.RegisterSerializer` before endpoint start. The outbox provider also answers `DateTime?` and `ReadOnlyMemory<byte>` for application types. Changes to the outbox class maps after endpoint start are not supported, because the maps are frozen.
 
-Setting the environment variable `NServiceBusStorageMongoDB_SimulateNativeAot` to `true` runs the unit tests in the default load context on the Native AOT path. The isolated outbox serialization tests run both paths.
+Setting the environment variable `NServiceBusStorageMongoDB_SimulateNativeAot` to `true` runs the unit tests in the default load context on the Native AOT path. The isolated outbox serialization tests run both paths. A scenario that applies to one path runs only on it, such as application providers on the JIT path and the rejections on the Native AOT path.
 
 #### Outbox Transaction
 

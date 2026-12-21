@@ -56,8 +56,9 @@ sealed class OutboxInstaller(IReadOnlySettings settings, IMongoClientProvider cl
             return;
         }
 
+        // Member names resolve to element names through the registered class map; LINQ expressions here fail to render under Native AOT.
         var indexModel = new CreateIndexModel<OutboxRecord>(
-            Builders<OutboxRecord>.IndexKeys.Ascending(record => record.Dispatched),
+            Builders<OutboxRecord>.IndexKeys.Ascending(nameof(OutboxRecord.Dispatched)),
             new CreateIndexOptions
             {
                 ExpireAfter = timeToKeepOutboxDeduplicationData,

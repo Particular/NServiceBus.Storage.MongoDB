@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,12 +39,7 @@ configuration.UsePersistence<MongoPersistence>()
     .MongoClient(mongoClient)
     .DatabaseName(databaseName)
     .EnableTransactionalSession();
-// The MongoDB driver cannot build its BSON serializers for the outbox under Native AOT.
-var outboxEnabled = RuntimeFeature.IsDynamicCodeSupported;
-if (outboxEnabled)
-{
-    configuration.EnableOutbox();
-}
+configuration.EnableOutbox();
 
 // Only send-only message types need explicit registration: types handled by AddHandler/AddSaga are
 // registered by the generated code, and duplicating them here would mask failures in that automatic path.
@@ -93,21 +87,18 @@ try
     await session.SendLocal<HandleOrderCommand>(new HandleOrderCommand { OrderId = "order-1" });
     await WaitFor(() => OrderSaga.Handled);
 
-    if (outboxEnabled)
+    // Outbox deduplication: the second receive of the same message ID must not invoke the handler again.
+    CountCompletedReceives.MessageId = Guid.NewGuid().ToString();
+    for (var receive = 1; receive <= 2; receive++)
     {
-        // Outbox deduplication: the second receive of the same message ID must not invoke the handler again.
-        CountCompletedReceives.MessageId = Guid.NewGuid().ToString();
-        for (var receive = 1; receive <= 2; receive++)
-        {
-            var sendOptions = new SendOptions();
-            sendOptions.RouteToThisEndpoint();
-            sendOptions.SetMessageId(CountCompletedReceives.MessageId);
-            await session.Send<OutboxCommand>(new OutboxCommand(), sendOptions);
-            var expectedReceives = receive;
-            await WaitFor(() => CountCompletedReceives.Completed >= expectedReceives);
-        }
-        await WaitFor(() => OutboxConfirmationHandler.Invoked);
+        var sendOptions = new SendOptions();
+        sendOptions.RouteToThisEndpoint();
+        sendOptions.SetMessageId(CountCompletedReceives.MessageId);
+        await session.Send<OutboxCommand>(new OutboxCommand(), sendOptions);
+        var expectedReceives = receive;
+        await WaitFor(() => CountCompletedReceives.Completed >= expectedReceives);
     }
+    await WaitFor(() => OutboxConfirmationHandler.Invoked);
 
     // Transactional session: the message and the document written through the session commit together.
     await using (var scope = serviceProvider.CreateAsyncScope())
@@ -205,16 +196,13 @@ if (!OrderSaga.ReadStoredTimeout || !completedSagaRemoved)
 
 Console.WriteLine("SAGA-PERSISTENCE-SUCCESS");
 
-if (outboxEnabled)
+if (CountCompletedReceives.Completed != 2 || OutboxCommandHandler.Invocations != 1 || !OutboxConfirmationHandler.Invoked)
 {
-    if (CountCompletedReceives.Completed != 2 || OutboxCommandHandler.Invocations != 1 || !OutboxConfirmationHandler.Invoked)
-    {
-        Console.Error.WriteLine($"OutboxReceives={CountCompletedReceives.Completed} OutboxHandlerInvocations={OutboxCommandHandler.Invocations} OutboxConfirmationReceived={OutboxConfirmationHandler.Invoked}");
-        return 8;
-    }
-
-    Console.WriteLine("OUTBOX-SUCCESS");
+    Console.Error.WriteLine($"OutboxReceives={CountCompletedReceives.Completed} OutboxHandlerInvocations={OutboxCommandHandler.Invocations} OutboxConfirmationReceived={OutboxConfirmationHandler.Invoked}");
+    return 8;
 }
+
+Console.WriteLine("OUTBOX-SUCCESS");
 
 if (!TransactionalSessionCommandHandler.Invoked || !transactionalSessionDocumentCommitted)
 {

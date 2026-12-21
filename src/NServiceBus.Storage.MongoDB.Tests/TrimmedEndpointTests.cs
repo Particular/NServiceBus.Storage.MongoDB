@@ -94,6 +94,7 @@ public class TrimmedEndpointTests
             {
                 Assert.That(runResult.ExitCode, Is.Zero, $"NativeAOT endpoint failed:{Environment.NewLine}{runResult.Output}");
                 Assert.That(runResult.Output, Does.Contain("SAGA-PERSISTENCE-SUCCESS"));
+                Assert.That(runResult.Output, Does.Contain("OUTBOX-SUCCESS"));
                 Assert.That(runResult.Output, Does.Contain("TRANSACTIONAL-SESSION-SUCCESS"));
                 Assert.That(runResult.Output, Does.Contain("TRIM-VALIDATION-SUCCESS"));
             }

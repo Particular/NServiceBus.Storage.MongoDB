@@ -187,7 +187,17 @@ public class TrimmedEndpointTests
         var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
 
-        await process.WaitForExitAsync(cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancelling the wait leaves the publish or the endpoint running while the caller deletes its artifacts.
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw;
+        }
 
         return new ProcessResult(process.ExitCode, (await outputTask) + Environment.NewLine + (await errorTask));
     }

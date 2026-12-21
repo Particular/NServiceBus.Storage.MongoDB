@@ -28,8 +28,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The driver locates BSON serializer constructors through reflection. -->
-    <TrimmerRootAssembly Include="MongoDB.Bson" />
+    <!-- Every MongoDB driver consumer needs this when trimming: the driver builds these serializers through constructor reflection. -->
+    <TrimmerRootDescriptor Include="ILLink.Descriptors.xml" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RunAotValidation)' != 'true'">

@@ -77,12 +77,13 @@ public class OutboxSerializationCompatibilityTests
     public async Task Should_reject_members_a_custom_document_serializer_cannot_resolve([Values] bool simulateNativeAot)
     {
         var result = await RunIsolated(nameof(OutboxSerializationCompatibilityScenario.CustomDocumentSerializerWithoutDispatched), simulateNativeAot);
+        var expectedException = simulateNativeAot ? typeof(NotSupportedException) : typeof(global::MongoDB.Driver.Linq.ExpressionNotSupportedException);
 
         var dispatched = result["dispatched"].AsBsonDocument;
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result["cleanupIndexKey"].AsBsonDocument.Names, Is.EqualTo(new[] { "error" }), result["cleanupIndexKey"].ToJson());
-            Assert.That(result["dispatchError"], Is.Not.EqualTo(BsonNull.Value));
+            Assert.That(result["cleanupIndexKey"], Is.EqualTo(new BsonDocument("error", expectedException.FullName)), result["cleanupIndexKey"].ToJson());
+            Assert.That(result["dispatchError"], Is.EqualTo(new BsonString(expectedException.FullName)));
             Assert.That(dispatched.Names, Is.EqualTo(new[] { "_id", "meta", "ops" }));
             Assert.That(dispatched["meta"]["dispatched"], Is.EqualTo(BsonNull.Value));
             Assert.That(dispatched["ops"].AsBsonArray, Has.Count.EqualTo(1));
@@ -187,6 +188,47 @@ public class OutboxSerializationCompatibilityTests
         var result = await RunIsolated(scenario, simulateNativeAot);
 
         Assert.That(result["nativeAot"], Is.EqualTo(result["linq"]), result.ToJson());
+    }
+
+    [Test]
+    public async Task Should_render_element_paths_of_typed_fields_like_linq([Values] bool simulateNativeAot)
+    {
+        var result = await RunIsolated(nameof(OutboxSerializationCompatibilityScenario.RenderWithTypedElementPaths), simulateNativeAot);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result["nativeAot"], Is.EqualTo(result["linq"]), result.ToJson());
+            Assert.That(result["nativeAot"]["filter"].AsBsonDocument.Names, Is.EqualTo(new[] { "meta.id" }), result.ToJson());
+            Assert.That(result["nativeAot"]["update"]["$set"], Is.EqualTo(new BsonDocument("state.ops", new BsonArray())), result.ToJson());
+        }
+    }
+
+    [TestCase(nameof(OutboxSerializationCompatibilityScenario.RenderWithDictionaryDocumentSerializer), "filter", "update", "indexKeys")]
+    [TestCase(nameof(OutboxSerializationCompatibilityScenario.RenderWithoutDocumentSerializer), "filter", "update", "indexKeys")]
+    [TestCase(nameof(OutboxSerializationCompatibilityScenario.RenderWithoutDispatchedSerializationInfo), "update", "indexKeys")]
+    [TestCase(nameof(OutboxSerializationCompatibilityScenario.RenderWithNonGenericIdSerializer), "filter")]
+    [TestCase(nameof(OutboxSerializationCompatibilityScenario.RenderWithIdSerializerReportingAnotherValueType), "filter")]
+    [TestCase(nameof(OutboxSerializationCompatibilityScenario.RenderWithNestedStringIdSerializer), "filter")]
+    [TestCase(nameof(OutboxSerializationCompatibilityScenario.RenderWithListOperationsSerializer), "update")]
+    public async Task Should_reject_native_aot_definitions_the_document_serializer_cannot_support(string scenario, params string[] rejectedDefinitions)
+    {
+        var result = await RunIsolated(scenario, simulateNativeAot: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var definition in new[] { "filter", "update", "indexKeys" })
+            {
+                var rendered = result[definition].AsBsonDocument;
+                if (rejectedDefinitions.Contains(definition))
+                {
+                    Assert.That(rendered, Is.EqualTo(new BsonDocument("error", typeof(NotSupportedException).FullName)), definition);
+                }
+                else
+                {
+                    Assert.That(rendered.Contains("error"), Is.False, $"{definition}: {rendered.ToJson()}");
+                }
+            }
+        }
     }
 
     static void AssertEstablishedFormat(BsonDocument result)
@@ -368,10 +410,118 @@ static class OutboxSerializationCompatibilityScenario
         return RenderDefinitions();
     }
 
+    public static Task<byte[]> RenderWithTypedElementPaths(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        return RenderDefinitions(new ConfigurableOutboxRecordSerializer(DefaultMembers()
+            .With(nameof(OutboxRecord.Id), info => BsonSerializationInfo.CreateWithPath(["meta", "id"], info.Serializer, info.NominalType))
+            .With(nameof(OutboxRecord.TransportOperations), info => BsonSerializationInfo.CreateWithPath(["state", "ops"], info.Serializer, info.NominalType))));
+    }
+
+    public static Task<byte[]> RenderWithDictionaryDocumentSerializer(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        return RenderEachNativeAotDefinition(new DictionaryOutboxRecordSerializer(DefaultMembers()));
+    }
+
+    public static Task<byte[]> RenderWithoutDocumentSerializer(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        return RenderEachNativeAotDefinition(new OpaqueOutboxRecordSerializer());
+    }
+
+    public static Task<byte[]> RenderWithoutDispatchedSerializationInfo(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        var members = DefaultMembers();
+        members.Remove(nameof(OutboxRecord.Dispatched));
+        return RenderEachNativeAotDefinition(new ConfigurableOutboxRecordSerializer(members));
+    }
+
+    public static Task<byte[]> RenderWithNonGenericIdSerializer(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        return RenderEachNativeAotDefinition(new ConfigurableOutboxRecordSerializer(DefaultMembers()
+            .With(nameof(OutboxRecord.Id), info => new BsonSerializationInfo(info.ElementName, new NonGenericSerializer(info.Serializer), info.NominalType))));
+    }
+
+    public static Task<byte[]> RenderWithIdSerializerReportingAnotherValueType(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        return RenderEachNativeAotDefinition(new ConfigurableOutboxRecordSerializer(DefaultMembers()
+            .With(nameof(OutboxRecord.Id), info => new BsonSerializationInfo(info.ElementName, new ObjectValueTypeIdSerializer(), info.NominalType))));
+    }
+
+    public static Task<byte[]> RenderWithNestedStringIdSerializer(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        return RenderEachNativeAotDefinition(new ConfigurableOutboxRecordSerializer(DefaultMembers()
+            .With(nameof(OutboxRecord.Id), _ => BsonSerializationInfo.CreateWithPath(["meta", "id"], new StringSerializer(), typeof(string)))));
+    }
+
+    public static Task<byte[]> RenderWithListOperationsSerializer(string? _, bool simulateNativeAot)
+    {
+        RegisterClassMaps(simulateNativeAot);
+        var operationsSerializer = new EnumerableInterfaceImplementerSerializer<List<StorageTransportOperation>, StorageTransportOperation>(
+            BsonSerializer.LookupSerializer<StorageTransportOperation>());
+        return RenderEachNativeAotDefinition(new ConfigurableOutboxRecordSerializer(DefaultMembers()
+            .With(nameof(OutboxRecord.TransportOperations), info => new BsonSerializationInfo(info.ElementName, operationsSerializer, typeof(List<StorageTransportOperation>)))));
+    }
+
+    static void RegisterClassMaps(bool simulateNativeAot)
+    {
+        Configure(simulateNativeAot);
+        _ = OutboxStorage.RegisterOutboxClassMappings();
+    }
+
+    static Dictionary<string, BsonSerializationInfo> DefaultMembers()
+    {
+        var documentSerializer = (IBsonDocumentSerializer)BsonSerializer.LookupSerializer<OutboxRecord>();
+        return new[] { nameof(OutboxRecord.Id), nameof(OutboxRecord.Dispatched), nameof(OutboxRecord.TransportOperations) }
+            .ToDictionary(member => member, member => documentSerializer.TryGetMemberSerializationInfo(member, out var info) ? info : throw new InvalidOperationException(member));
+    }
+
+    static Dictionary<string, BsonSerializationInfo> With(this Dictionary<string, BsonSerializationInfo> members, string member, Func<BsonSerializationInfo, BsonSerializationInfo> replace)
+    {
+        members[member] = replace(members[member]);
+        return members;
+    }
+
+    // Renders without a database, so only the definition itself can produce the captured exception.
+    static Task<byte[]> RenderEachNativeAotDefinition(IBsonSerializer<OutboxRecord> documentSerializer)
+    {
+        var args = new RenderArgs<OutboxRecord>(documentSerializer, BsonSerializer.SerializerRegistry);
+        var id = new OutboxRecordId { PartitionKey = "partition", MessageId = "msg-1" };
+
+        static BsonDocument Capture(Func<BsonDocument> render)
+        {
+            try
+            {
+                return render();
+            }
+            catch (Exception ex)
+            {
+                return new BsonDocument("error", ex.GetType().FullName);
+            }
+        }
+
+        return Task.FromResult(new BsonDocument
+        {
+            { "filter", Capture(() => OutboxNativeAot.ByOutboxRecordId(id).Render(args)) },
+            { "update", Capture(() => OutboxNativeAot.SetAsDispatchedUpdate().Render(args).AsBsonDocument) },
+            { "indexKeys", Capture(() => OutboxNativeAot.CleanupIndexKeys().Render(args)) }
+        }.ToBson());
+    }
+
     static Task<byte[]> RenderDefinitions()
     {
         _ = OutboxStorage.RegisterOutboxClassMappings();
-        var args = new RenderArgs<OutboxRecord>(BsonSerializer.LookupSerializer<OutboxRecord>(), BsonSerializer.SerializerRegistry);
+        return RenderDefinitions(BsonSerializer.LookupSerializer<OutboxRecord>());
+    }
+
+    static Task<byte[]> RenderDefinitions(IBsonSerializer<OutboxRecord> documentSerializer)
+    {
+        var args = new RenderArgs<OutboxRecord>(documentSerializer, BsonSerializer.SerializerRegistry);
         var id = new OutboxRecordId { PartitionKey = "partition", MessageId = "msg-1" };
 
         BsonDocument Render(FilterDefinition<OutboxRecord> filter, UpdateDefinition<OutboxRecord> update, IndexKeysDefinition<OutboxRecord> indexKeys) => new()
@@ -654,6 +804,39 @@ static class OutboxSerializationCompatibilityScenario
             context.Writer.WriteString("m", value.MessageId);
             context.Writer.WriteEndDocument();
         }
+    }
+
+    // Only provides member serialization info, for rendering definitions.
+    public class ConfigurableOutboxRecordSerializer(Dictionary<string, BsonSerializationInfo> members) : SerializerBase<OutboxRecord>, IBsonDocumentSerializer
+    {
+        public bool TryGetMemberSerializationInfo(string memberName, out BsonSerializationInfo serializationInfo) =>
+            members.TryGetValue(memberName, out serializationInfo!);
+    }
+
+    public sealed class DictionaryOutboxRecordSerializer(Dictionary<string, BsonSerializationInfo> members) : ConfigurableOutboxRecordSerializer(members), IBsonDictionarySerializer
+    {
+        public DictionaryRepresentation DictionaryRepresentation => DictionaryRepresentation.Document;
+        public IBsonSerializer KeySerializer => new StringSerializer();
+        public IBsonSerializer ValueSerializer => BsonValueSerializer.Instance;
+    }
+
+    public sealed class OpaqueOutboxRecordSerializer : SerializerBase<OutboxRecord>;
+
+    // Serializes the expected value type without implementing IBsonSerializer<T>.
+    public sealed class NonGenericSerializer(IBsonSerializer inner) : IBsonSerializer
+    {
+        public Type ValueType => inner.ValueType;
+        public object Deserialize(BsonDeserializationContext context, BsonDeserializationArgs args) => inner.Deserialize(context, args);
+        public void Serialize(BsonSerializationContext context, BsonSerializationArgs args, object value) => inner.Serialize(context, args, value);
+    }
+
+    public sealed class ObjectValueTypeIdSerializer : IBsonSerializer<OutboxRecordId>
+    {
+        public Type ValueType => typeof(object);
+        public OutboxRecordId Deserialize(BsonDeserializationContext context, BsonDeserializationArgs args) => throw new NotImplementedException();
+        public void Serialize(BsonSerializationContext context, BsonSerializationArgs args, OutboxRecordId value) => throw new NotImplementedException();
+        object IBsonSerializer.Deserialize(BsonDeserializationContext context, BsonDeserializationArgs args) => throw new NotImplementedException();
+        public void Serialize(BsonSerializationContext context, BsonSerializationArgs args, object value) => throw new NotImplementedException();
     }
 
     // Stores Dispatched in a nested document and reports it through BsonSerializationInfo.ElementPath.

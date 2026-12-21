@@ -1,6 +1,7 @@
 namespace NServiceBus.Storage.MongoDB;
 
 using System;
+using System.Threading;
 using global::MongoDB.Bson.Serialization;
 using global::MongoDB.Bson.Serialization.Serializers;
 
@@ -87,6 +88,6 @@ sealed class OutboxSerializationProvider : IRegistryAwareBsonSerializationProvid
         throw new InvalidOperationException($"The outbox class map for '{type.FullName}' must be registered before its serializer is looked up.");
     }
 
-    static readonly object registrationLock = new();
+    static readonly Lock registrationLock = new();
     static bool registered;
 }

@@ -176,6 +176,19 @@ public class OutboxSerializationCompatibilityTests
         }
     }
 
+    [Test]
+    public async Task Should_render_the_native_aot_definitions_like_linq(
+        [Values(
+            nameof(OutboxSerializationCompatibilityScenario.RenderWithDefaultClassMaps),
+            nameof(OutboxSerializationCompatibilityScenario.RenderWithCustomClassMap),
+            nameof(OutboxSerializationCompatibilityScenario.RenderWithElementPath))] string scenario,
+        [Values] bool simulateNativeAot)
+    {
+        var result = await RunIsolated(scenario, simulateNativeAot);
+
+        Assert.That(result["nativeAot"], Is.EqualTo(result["linq"]), result.ToJson());
+    }
+
     static void AssertEstablishedFormat(BsonDocument result)
     {
         var dispatched = result["dispatched"].AsBsonDocument;
@@ -321,6 +334,56 @@ static class OutboxSerializationCompatibilityScenario
             { nameof(StorageTransportOperation), automapped.GetValueOrDefault(typeof(StorageTransportOperation)) }
         };
         return result.ToBson();
+    }
+
+    public static Task<byte[]> RenderWithDefaultClassMaps(string? _, bool simulateNativeAot)
+    {
+        Configure(simulateNativeAot);
+        return RenderDefinitions();
+    }
+
+    public static Task<byte[]> RenderWithCustomClassMap(string? _, bool simulateNativeAot)
+    {
+        Configure(simulateNativeAot);
+        BsonClassMap.RegisterClassMap<OutboxRecord>(classMap =>
+        {
+            classMap.MapIdMember(record => record.Id);
+            classMap.MapMember(record => record.Dispatched).SetElementName("d");
+            classMap.MapMember(record => record.TransportOperations).SetElementName("ops");
+        });
+        return RenderDefinitions();
+    }
+
+    public static Task<byte[]> RenderWithElementPath(string? _, bool simulateNativeAot)
+    {
+        Configure(simulateNativeAot);
+        BsonSerializer.RegisterSerializer(new NestedDispatchedOutboxRecordSerializer(resolvesDispatched: true));
+        return RenderDefinitions();
+    }
+
+    static Task<byte[]> RenderDefinitions()
+    {
+        _ = OutboxStorage.RegisterOutboxClassMappings();
+        var args = new RenderArgs<OutboxRecord>(BsonSerializer.LookupSerializer<OutboxRecord>(), BsonSerializer.SerializerRegistry);
+        var id = new OutboxRecordId { PartitionKey = "partition", MessageId = "msg-1" };
+
+        BsonDocument Render(FilterDefinition<OutboxRecord> filter, UpdateDefinition<OutboxRecord> update, IndexKeysDefinition<OutboxRecord> indexKeys) => new()
+        {
+            { "filter", filter.Render(args) },
+            { "update", update.Render(args) },
+            { "indexKeys", indexKeys.Render(args) }
+        };
+
+        return Task.FromResult(new BsonDocument
+        {
+            {
+                "linq", Render(
+                    Builders<OutboxRecord>.Filter.Eq(record => record.Id, id),
+                    Builders<OutboxRecord>.Update.Set(record => record.TransportOperations, []).CurrentDate(record => record.Dispatched),
+                    Builders<OutboxRecord>.IndexKeys.Ascending(record => record.Dispatched))
+            },
+            { "nativeAot", Render(OutboxNativeAot.ByOutboxRecordId(id), OutboxNativeAot.SetAsDispatchedUpdate(), OutboxNativeAot.CleanupIndexKeys()) }
+        }.ToBson());
     }
 
     static void Configure(bool simulateNativeAot)

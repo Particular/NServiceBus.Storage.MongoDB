@@ -62,7 +62,11 @@ static class CustomOutboxSerializerScenario
 {
     public static Task<string> WithBodySerializer(string? connectionString, bool isDynamicCodeSupported)
     {
-        OutboxSerializationProvider.EnsureRegistered(isDynamicCodeSupported);
+        if (!isDynamicCodeSupported)
+        {
+            NativeAotSimulation.Enable();
+        }
+
         BsonSerializer.RegisterSerializer(new Base64BodySerializer());
         return StoreAndRead(connectionString);
     }

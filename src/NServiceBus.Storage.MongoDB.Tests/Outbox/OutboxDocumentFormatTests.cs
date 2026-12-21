@@ -20,7 +20,7 @@ public class OutboxDocumentFormatTests(bool isDynamicCodeSupported)
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        // Serialization providers are process-wide, so each OutboxSerializationProvider branch runs against its own copy of the driver and the persistence.
+        // Class maps, serializers and providers are process-wide, so each path runs against its own copy of the driver and the persistence.
         var loadContext = new IsolatedLoadContext($"{nameof(OutboxDocumentFormatTests)}({isDynamicCodeSupported})", TestContext.CurrentContext.TestDirectory);
         scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxDocumentFormatTests).Assembly.Location)
             .GetType(typeof(OutboxDocumentFormatScenario).FullName, throwOnError: true);
@@ -88,7 +88,10 @@ static class OutboxDocumentFormatScenario
 {
     public static async Task SetUp(bool isDynamicCodeSupported)
     {
-        OutboxSerializationProvider.EnsureRegistered(isDynamicCodeSupported);
+        if (!isDynamicCodeSupported)
+        {
+            NativeAotSimulation.Enable();
+        }
 
         databaseName = $"Test_{DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture)}";
 

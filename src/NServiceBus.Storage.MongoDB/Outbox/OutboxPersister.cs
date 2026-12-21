@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Extensibility;
@@ -67,10 +68,7 @@ class OutboxPersister : IOutboxStorage
     public async Task SetAsDispatched(string messageId, ContextBag context,
         CancellationToken cancellationToken = default)
     {
-        // Member names resolve to element names through the registered class map; LINQ expressions here fail to render under Native AOT.
-        var update = Builders<OutboxRecord>.Update
-            .Set<StorageTransportOperation[]>(nameof(OutboxRecord.TransportOperations), [])
-            .CurrentDate(nameof(OutboxRecord.Dispatched));
+        var update = SetAsDispatchedUpdate();
 
         var outboxRecordId = CreateOutboxRecordId(messageId);
 
@@ -96,7 +94,37 @@ class OutboxPersister : IOutboxStorage
     static FilterDefinition<OutboxRecord> ByMessageId(string messageId) => Builders<OutboxRecord>.Filter.Eq("_id", messageId);
 
     // Filters by the later introduced structured ID
-    static FilterDefinition<OutboxRecord> ByOutboxRecordId(OutboxRecordId outboxRecordId) => Builders<OutboxRecord>.Filter.Eq<OutboxRecordId>(nameof(OutboxRecord.Id), outboxRecordId);
+    static FilterDefinition<OutboxRecord> ByOutboxRecordId(OutboxRecordId outboxRecordId)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return OutboxNativeAot.ByOutboxRecordId(outboxRecordId);
+        }
+
+        if (OutboxNativeAot.ForceForTesting)
+        {
+            return OutboxNativeAot.ByOutboxRecordId(outboxRecordId);
+        }
+
+        return Builders<OutboxRecord>.Filter.Eq(r => r.Id, outboxRecordId);
+    }
+
+    static UpdateDefinition<OutboxRecord> SetAsDispatchedUpdate()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return OutboxNativeAot.SetAsDispatchedUpdate();
+        }
+
+        if (OutboxNativeAot.ForceForTesting)
+        {
+            return OutboxNativeAot.SetAsDispatchedUpdate();
+        }
+
+        return Builders<OutboxRecord>.Update
+            .Set(record => record.TransportOperations, [])
+            .CurrentDate(record => record.Dispatched);
+    }
 
     readonly OutboxTransactionFactory outboxTransactionFactory;
     readonly IMongoCollection<OutboxRecord> outboxRecordCollection;

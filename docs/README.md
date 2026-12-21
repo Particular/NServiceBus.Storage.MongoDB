@@ -62,7 +62,22 @@ Outbox cleanup is performed using a [time to live index](https://docs.mongodb.co
 
 #### Outbox Serialization
 
-The outbox registers a process-wide BSON serialization provider that builds the serializers for its record types without reflection, because Native AOT cannot build them through `MakeGenericType`. When dynamic code is supported, the provider leaves `DateTime?` and `ReadOnlyMemory<byte>` to the driver's default providers. The registry consults providers only for types without a registered serializer, so a serializer registered with `BsonSerializer.RegisterSerializer` before the endpoint starts takes precedence.
+When `RuntimeFeature.IsDynamicCodeSupported` is true, the outbox registers its class maps with `AutoMap` followed by its own member overrides, the driver's default serialization providers build the serializers, and LINQ expressions define the filters, updates and the cleanup index.
+
+When dynamic code is not supported, as under Native AOT, the default providers cannot build these serializers through `MakeGenericType`, and the driver's LINQ translation fails. The outbox then takes a separate path in `OutboxNativeAot`:
+
+- It registers a process-wide serialization provider for `OutboxRecord`, `OutboxRecordId`, `StorageTransportOperation`, `StorageTransportOperation[]`, `DateTime?` and `ReadOnlyMemory<byte>`.
+- It registers the same class maps and freezes the registered maps at endpoint start, so that `BsonClassMap.LookupClassMap` does not build new ones through `MakeGenericType`.
+- It resolves element names, including `BsonSerializationInfo.ElementPath`, through the registered `OutboxRecord` serializer. It throws `NotSupportedException` when that serializer provides no serialization info for a member or serializes the member as another type.
+
+That path does not support these extension points:
+
+- Application serialization providers for the six types. The registry asks the most recently registered provider first, so it uses the outbox provider. A serializer registered with `BsonSerializer.RegisterSerializer` takes precedence, because the registry asks providers only for types without a registered serializer.
+- Changes to the outbox class maps after endpoint start, because the maps are frozen.
+
+The outbox provider also answers `DateTime?` and `ReadOnlyMemory<byte>` for application types.
+
+Setting the environment variable `NServiceBusStorageMongoDB_SimulateNativeAot` to `true` runs the unit tests in the default load context on the Native AOT path. The isolated outbox serialization tests run both paths.
 
 #### Outbox Transaction
 

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Features;
 using global::MongoDB.Bson.Serialization;
 using global::MongoDB.Bson.Serialization.Options;
@@ -54,12 +55,24 @@ sealed class OutboxStorage : Feature
 
     internal static bool RegisterOutboxClassMappings()
     {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return OutboxNativeAot.RegisterOutboxClassMappings(RegisterClassMaps);
+        }
+
+        if (OutboxNativeAot.ForceForTesting)
+        {
+            return OutboxNativeAot.RegisterOutboxClassMappings(RegisterClassMaps);
+        }
+
+        return RegisterClassMaps();
+    }
+
+    static bool RegisterClassMaps()
+    {
         // If any of the class maps are already registered, then we assume that the user has provided their own custom class maps
         // and treat the entire tree as custom.
         var usesDefaultClassMap = true;
-
-        // OutboxRecordIdSerializer looks up the OutboxRecordId serializer when the OutboxRecord class map is registered.
-        OutboxSerializationProvider.EnsureRegistered();
 
         if (!TryRegisterOutboxRecordId())
         {
@@ -88,20 +101,16 @@ sealed class OutboxStorage : Feature
 
     static bool TryRegisterOutboxRecord() => BsonClassMap.TryRegisterClassMap<OutboxRecord>(cm =>
     {
-        cm.MapIdMember(x => x.Id).SetSerializer(new OutboxRecordIdSerializer());
-        cm.MapMember(x => x.Dispatched);
-        cm.MapMember(x => x.TransportOperations);
         cm.AutoMap();
+        cm.MapIdMember(x => x.Id).SetSerializer(new OutboxRecordIdSerializer());
     });
 
     static bool TryRegisterStorageTransportOperation() => BsonClassMap.TryRegisterClassMap<StorageTransportOperation>(cm =>
     {
-        cm.MapMember(c => c.MessageId);
-        cm.MapMember(c => c.Options)
-            .SetSerializer(new DictionaryInterfaceImplementerSerializer<Dictionary<string, string>>(DictionaryRepresentation.ArrayOfDocuments));
-        cm.MapMember(c => c.Body);
+        cm.AutoMap();
         cm.MapMember(c => c.Headers)
             .SetSerializer(new DictionaryInterfaceImplementerSerializer<Dictionary<string, string>>(DictionaryRepresentation.ArrayOfDocuments));
-        cm.AutoMap();
+        cm.MapMember(c => c.Options)
+            .SetSerializer(new DictionaryInterfaceImplementerSerializer<Dictionary<string, string>>(DictionaryRepresentation.ArrayOfDocuments));
     });
 }

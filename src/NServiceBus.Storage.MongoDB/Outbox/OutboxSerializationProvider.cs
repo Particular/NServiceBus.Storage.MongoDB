@@ -1,16 +1,13 @@
 namespace NServiceBus.Storage.MongoDB;
 
 using System;
-using System.Runtime.CompilerServices;
 using global::MongoDB.Bson.Serialization;
 using global::MongoDB.Bson.Serialization.Serializers;
 
-// Native AOT cannot build these serializers through MakeGenericType; the registry asks providers only for types without a registered serializer, so user registrations still win.
-sealed class OutboxSerializationProvider(bool isDynamicCodeSupported) : IRegistryAwareBsonSerializationProvider
+// The driver's default providers build these through MakeGenericType. Registered later, this provider is asked before application providers.
+sealed class OutboxSerializationProvider : IRegistryAwareBsonSerializationProvider
 {
-    public static void EnsureRegistered() => EnsureRegistered(RuntimeFeature.IsDynamicCodeSupported);
-
-    internal static void EnsureRegistered(bool isDynamicCodeSupported)
+    public static void EnsureRegistered()
     {
         lock (registrationLock)
         {
@@ -19,10 +16,13 @@ sealed class OutboxSerializationProvider(bool isDynamicCodeSupported) : IRegistr
                 return;
             }
 
-            BsonSerializer.RegisterSerializationProvider(new OutboxSerializationProvider(isDynamicCodeSupported));
+            BsonSerializer.RegisterSerializationProvider(new OutboxSerializationProvider());
             registered = true;
         }
     }
+
+    public static bool IsOutboxClassMapType(Type type) =>
+        type == typeof(OutboxRecord) || type == typeof(OutboxRecordId) || type == typeof(StorageTransportOperation);
 
     public IBsonSerializer? GetSerializer(Type type) => GetSerializer(type, BsonSerializer.SerializerRegistry);
 
@@ -30,28 +30,22 @@ sealed class OutboxSerializationProvider(bool isDynamicCodeSupported) : IRegistr
     {
         if (type == typeof(OutboxRecord))
         {
-            return new BsonClassMapSerializer<OutboxRecord>(BsonClassMap.LookupClassMap(type));
+            return new BsonClassMapSerializer<OutboxRecord>(RegisteredClassMap(type));
         }
 
         if (type == typeof(OutboxRecordId))
         {
-            return new BsonClassMapSerializer<OutboxRecordId>(BsonClassMap.LookupClassMap(type));
+            return new BsonClassMapSerializer<OutboxRecordId>(RegisteredClassMap(type));
         }
 
         if (type == typeof(StorageTransportOperation))
         {
-            return new BsonClassMapSerializer<StorageTransportOperation>(BsonClassMap.LookupClassMap(type));
+            return new BsonClassMapSerializer<StorageTransportOperation>(RegisteredClassMap(type));
         }
 
         if (type == typeof(StorageTransportOperation[]))
         {
             return new ArraySerializer<StorageTransportOperation>(serializerRegistry);
-        }
-
-        // The default providers build these when dynamic code is supported, which keeps user-registered providers for these general types in effect.
-        if (isDynamicCodeSupported)
-        {
-            return null;
         }
 
         if (type == typeof(DateTime?))
@@ -65,6 +59,20 @@ sealed class OutboxSerializationProvider(bool isDynamicCodeSupported) : IRegistr
         }
 
         return null;
+    }
+
+    // BsonClassMap.LookupClassMap builds a new class map through MakeGenericType while the registered one is not frozen.
+    static BsonClassMap RegisteredClassMap(Type type)
+    {
+        foreach (var classMap in BsonClassMap.GetRegisteredClassMaps())
+        {
+            if (classMap.ClassType == type)
+            {
+                return classMap.Freeze();
+            }
+        }
+
+        throw new InvalidOperationException($"The outbox class map for '{type.FullName}' must be registered before its serializer is looked up.");
     }
 
     static readonly object registrationLock = new();

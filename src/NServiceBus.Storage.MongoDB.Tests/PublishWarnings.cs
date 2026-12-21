@@ -4,6 +4,8 @@ namespace NServiceBus.Storage.MongoDB.Tests;
 
 using System;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 
@@ -16,8 +18,6 @@ static partial class PublishWarnings
 
     public static void AssertNoComponentWarnings(string output) =>
         Assert.That(FindComponentWarnings(output), Is.Empty, "NServiceBus.Storage.MongoDB emitted trim or Native AOT warnings.");
-
-    public static string[] FindComponentWarnings(string output) => Find(output, ComponentWarning());
 
     public static string[] FindDriverWarnings(string output) => Find(output, DriverWarning());
 
@@ -35,10 +35,41 @@ static partial class PublishWarnings
         }).Distinct()];
     }
 
+    public static string[] FindComponentWarnings(string output) => [.. Lines(output).Where(IsComponentWarning).Distinct()];
+
     // The component also declares types in the NServiceBus namespace, so a component warning never counts as a Core warning.
     static bool IsCoreWarning(string line) =>
-        !ComponentWarning().IsMatch(line)
-        && (CoreLocationWarning().IsMatch(line) || (!WarningFilePath().IsMatch(line) && LocationlessNServiceBusMemberWarning().IsMatch(line)));
+        !IsComponentWarning(line)
+        && (CoreLocationWarning().IsMatch(line) || (!WarningFilePath().IsMatch(line) && WarningMemberStartsWithType(line, CoreTypeNames)));
+
+    // The test project does not reference NServiceBus.Storage.MongoDB.TransactionalSession, whose types all start with Mongo.
+    static bool IsComponentWarning(string line) =>
+        ComponentLocationWarning().IsMatch(line)
+        || WarningMemberStartsWith(line, text => ComponentTypeNames.Any(typeName => StartsWithType(text, typeName))
+            || text.StartsWith("NServiceBus.TransactionalSession.Mongo", StringComparison.Ordinal));
+
+    static bool WarningMemberStartsWithType(string line, string[] typeNames) =>
+        WarningMemberStartsWith(line, text => typeNames.Any(typeName => StartsWithType(text, typeName)));
+
+    // ILLink and ILC can report a member without a source location, either before or after the warning code.
+    static bool WarningMemberStartsWith(string line, Func<string, bool> startsWith)
+    {
+        var member = WarningMember().Match(line);
+        return member.Success && (startsWith(member.Groups["origin"].Value) || startsWith(member.Groups["member"].Value));
+    }
+
+    static bool StartsWithType(string text, string typeName) =>
+        text.StartsWith(typeName, StringComparison.Ordinal)
+        && (text.Length == typeName.Length || !(char.IsLetterOrDigit(text[typeName.Length]) || text[typeName.Length] == '_'));
+
+    static string[] TopLevelTypeNames(Assembly assembly) => [.. assembly.GetTypes()
+        .Where(type => !type.IsNested && !type.IsDefined(typeof(CompilerGeneratedAttribute), false))
+        .Select(type => type.FullName!.Split('`')[0])];
+
+    // Core compiles the FastExpressionCompiler and Particular.Licensing sources into its own assembly.
+    static readonly string[] CoreTypeNames = TopLevelTypeNames(typeof(IMessageSession).Assembly);
+
+    static readonly string[] ComponentTypeNames = TopLevelTypeNames(typeof(MongoPersistence).Assembly);
 
     static string[] Find(string output, Regex warning) => [.. Lines(output).Where(line => warning.IsMatch(line)).Distinct()];
 
@@ -63,29 +94,18 @@ static partial class PublishWarnings
         """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex CoreLocationWarning();
 
-    // ILLink and ILC can report a member without a source location, either before or after the warning code.
-    [GeneratedRegex("""
-        (?:
-            ^\s* (?:NServiceBus\.(?!TransactionalSession\.)|FastExpressionCompiler\.|Particular\.Licensing\.) .*? :\s*
-            (?:(?:Trim|AOT)\s analysis\s)? warning\s IL[23]\d{3}:
-          | warning\s IL[23]\d{3}: \s* (?:(?:Method|Field|Type)\s+'?)?
-            (?:NServiceBus\.(?!TransactionalSession\.)|FastExpressionCompiler\.|Particular\.Licensing\.)
-        )
-        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
-    private static partial Regex LocationlessNServiceBusMemberWarning();
+    [GeneratedRegex(@"^\s*(?:(?<origin>.*?)\s*:\s*)?(?:(?:Trim|AOT)\s+analysis\s+)?warning\s+IL[23]\d{3}:\s*(?:(?:Method|Field|Type)\s+'?)?(?<member>.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex WarningMember();
 
     // Matches the component's source folders, not the repository name, which also appears in checkout paths.
     [GeneratedRegex("""
         (?:
             (?:[/\\]src[/\\]NServiceBus\.Storage\.MongoDB(?:\.TransactionalSession)?[/\\]|\bNServiceBus\.Storage\.MongoDB(?:\.TransactionalSession)?\.dll\b)
             .*? warning\s IL[23]\d{3}:
-          | ^\s* (?:NServiceBus\.Storage\.MongoDB\.|NServiceBus\.(?:TransactionalSession\.|Testing\.Testable)?Mongo|NServiceBus\.(?:CompatibilitySettings|InstallerSettings|ExceptionExtensions)\b) .*? :\s*
-            (?:(?:Trim|AOT)\s analysis\s)? warning\s IL[23]\d{3}:
-          | warning\s IL[23]\d{3}: \s* (?:(?:Method|Field|Type)\s+'?)?
-            (?:NServiceBus\.Storage\.MongoDB\.|NServiceBus\.(?:TransactionalSession\.|Testing\.Testable)?Mongo|NServiceBus\.(?:CompatibilitySettings|InstallerSettings|ExceptionExtensions)\b|Assembly\s 'NServiceBus\.Storage\.MongoDB)
+          | warning\s IL[23]\d{3}: \s* Assembly\s 'NServiceBus\.Storage\.MongoDB
         )
         """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
-    private static partial Regex ComponentWarning();
+    private static partial Regex ComponentLocationWarning();
 
     [GeneratedRegex("""
         (?:

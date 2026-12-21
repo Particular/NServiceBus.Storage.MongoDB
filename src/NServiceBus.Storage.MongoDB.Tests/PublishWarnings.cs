@@ -1,0 +1,87 @@
+#nullable enable
+
+namespace NServiceBus.Storage.MongoDB.Tests;
+
+using System;
+using System.Linq;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+
+static partial class PublishWarnings
+{
+    public static string[] FindWarnings(string output) => Find(output, WarningCode());
+
+    public static string[] FindCoreWarnings(string output, params string[] warningCodes) =>
+        [.. Find(output, CoreWarning()).Where(line => warningCodes.Contains(WarningCode().Match(line).Groups["code"].Value, StringComparer.OrdinalIgnoreCase))];
+
+    public static void AssertNoComponentWarnings(string output) =>
+        Assert.That(FindComponentWarnings(output), Is.Empty, "NServiceBus.Storage.MongoDB emitted trim or Native AOT warnings.");
+
+    public static string[] FindComponentWarnings(string output) => Find(output, ComponentWarning());
+
+    public static string[] FindDriverWarnings(string output) => Find(output, DriverWarning());
+
+    public static string[] FindConsumerWarnings(string output, string projectDirectory, params string[] warningCodes)
+    {
+        var comparison = projectDirectory.Contains('\\')
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var directory = NormalizePath(projectDirectory).TrimEnd('/') + "/";
+        return [.. Lines(output).Where(line =>
+        {
+            var file = WarningFilePath().Match(line);
+            var warning = WarningCode().Match(line);
+            return file.Success && warning.Success && warningCodes.Contains(warning.Groups["code"].Value, StringComparer.OrdinalIgnoreCase)
+                && NormalizePath(file.Groups["path"].Value).StartsWith(directory, comparison);
+        }).Distinct()];
+    }
+
+    static string[] Find(string output, Regex warning) => [.. Lines(output).Where(line => warning.IsMatch(line)).Distinct()];
+
+    static string[] Lines(string output) => output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+
+    // On macOS the compiler can resolve the /var symlink in a temporary project path.
+    static string NormalizePath(string path) =>
+        path.StartsWith("/private/var/", StringComparison.Ordinal) ? path["/private".Length..] : path.Replace('\\', '/');
+
+    [GeneratedRegex(@"warning (?<code>IL\d{4}):", RegexOptions.IgnoreCase)]
+    private static partial Regex WarningCode();
+
+    [GeneratedRegex(@"^\s*(?<path>.+?)\(\d+(,\d+)*\): ")]
+    private static partial Regex WarningFilePath();
+
+    // ILLink can report a Core member without a source location or attribute it to a source package.
+    [GeneratedRegex("""
+        (?:
+            (?:\bNServiceBus\.Core(?:[/\\]|\.dll\b)|fastexpressioncompiler\.internal\.src|particular\.licensing\.sources)
+            .*? warning\s IL[23]\d{3}:
+          | ^\s* (?:NServiceBus\.|FastExpressionCompiler\.|Particular\.Licensing\.) .*? :\s*
+            (?:(?:Trim|AOT)\s analysis\s)? warning\s IL[23]\d{3}:
+          | warning\s IL[23]\d{3}: \s* (?:(?:Method|Field|Type)\s+'?)?
+            (?:NServiceBus\.|FastExpressionCompiler\.|Particular\.Licensing\.|Assembly\s 'NServiceBus\.Core')
+        )
+        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex CoreWarning();
+
+    // Matches the component's source folders, not the repository name, which also appears in checkout paths.
+    [GeneratedRegex("""
+        (?:
+            (?:[/\\]src[/\\]NServiceBus\.Storage\.MongoDB(?:\.TransactionalSession)?[/\\]|\bNServiceBus\.Storage\.MongoDB(?:\.TransactionalSession)?\.dll\b)
+            .*? warning\s IL[23]\d{3}:
+          | ^\s* (?:NServiceBus\.Storage\.MongoDB\.|NServiceBus\.(?:TransactionalSession\.|Testing\.Testable)?Mongo|NServiceBus\.(?:CompatibilitySettings|InstallerSettings|ExceptionExtensions)\b) .*? :\s*
+            (?:(?:Trim|AOT)\s analysis\s)? warning\s IL[23]\d{3}:
+          | warning\s IL[23]\d{3}: \s* (?:(?:Method|Field|Type)\s+'?)?
+            (?:NServiceBus\.Storage\.MongoDB\.|NServiceBus\.(?:TransactionalSession\.|Testing\.Testable)?Mongo|NServiceBus\.(?:CompatibilitySettings|InstallerSettings|ExceptionExtensions)\b|Assembly\s 'NServiceBus\.Storage\.MongoDB)
+        )
+        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex ComponentWarning();
+
+    [GeneratedRegex("""
+        (?:
+            (?:[/\\]MongoDB\.(?:Bson|Driver)[/\\]|(?<![\w.])MongoDB\.(?:Bson|Driver)\.dll\b)
+            .*? warning\s IL[23]\d{3}:
+          | warning\s IL[23]\d{3}: \s* (?:(?:Method|Field|Type)\s+'?)?
+            (?:MongoDB\.(?:Bson|Driver)\.|Assembly\s 'MongoDB\.(?:Bson|Driver)')
+        )
+        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex DriverWarning();
+}

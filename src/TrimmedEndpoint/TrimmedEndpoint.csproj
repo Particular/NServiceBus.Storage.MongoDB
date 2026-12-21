@@ -9,6 +9,7 @@
     <NoWarn>$(NoWarn);CS0618;CA2007;CA1050;CA2211</NoWarn>
     <!-- Project-local so the property does not flow to referenced projects (the netstandard2.0 analyzer cannot be trimmed or AOT-compiled). -->
     <PublishTrimmed>true</PublishTrimmed>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RunAotValidation)' == 'true'">
@@ -28,6 +29,10 @@
   <ItemGroup>
     <!-- The driver locates BSON serializer constructors through reflection. -->
     <TrimmerRootAssembly Include="MongoDB.Bson" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RunAotValidation)' != 'true'">
+    <TrimmerRootAssembly Include="NServiceBus.Storage.MongoDB" />
   </ItemGroup>
 
   <ItemGroup>

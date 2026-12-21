@@ -29,6 +29,8 @@ public class TrimmedEndpointTests
             Assert.That(publishResult.ExitCode, Is.Zero, $"Publish failed:{Environment.NewLine}{publishResult.Output}");
 
             Assert.That(publishResult.Output, Does.Contain("Optimizing assemblies for size"), "ILLink did not run.");
+            PublishWarnings.AssertNoComponentWarnings(publishResult.Output);
+
             // The referenced Core alpha does not contain https://github.com/Particular/NServiceBus/pull/8115, which fixes these warnings.
             var knownCoreWarnings = PublishWarnings.FindCoreWarnings(publishResult.Output, "IL2057", "IL2110");
             // MongoDB.Driver and MongoDB.Bson are not trim-annotated, so their warnings are outside this repository's control.

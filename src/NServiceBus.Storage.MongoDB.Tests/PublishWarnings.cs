@@ -12,7 +12,7 @@ static partial class PublishWarnings
     public static string[] FindWarnings(string output) => Find(output, WarningCode());
 
     public static string[] FindCoreWarnings(string output, params string[] warningCodes) =>
-        [.. Find(output, CoreWarning()).Where(line => warningCodes.Contains(WarningCode().Match(line).Groups["code"].Value, StringComparer.OrdinalIgnoreCase))];
+        [.. Lines(output).Where(IsCoreWarning).Where(line => warningCodes.Contains(WarningCode().Match(line).Groups["code"].Value, StringComparer.OrdinalIgnoreCase)).Distinct()];
 
     public static void AssertNoComponentWarnings(string output) =>
         Assert.That(FindComponentWarnings(output), Is.Empty, "NServiceBus.Storage.MongoDB emitted trim or Native AOT warnings.");
@@ -35,6 +35,11 @@ static partial class PublishWarnings
         }).Distinct()];
     }
 
+    // The component also declares types in the NServiceBus namespace, so a component warning never counts as a Core warning.
+    static bool IsCoreWarning(string line) =>
+        !ComponentWarning().IsMatch(line)
+        && (CoreLocationWarning().IsMatch(line) || (!WarningFilePath().IsMatch(line) && LocationlessNServiceBusMemberWarning().IsMatch(line)));
+
     static string[] Find(string output, Regex warning) => [.. Lines(output).Where(line => warning.IsMatch(line)).Distinct()];
 
     static string[] Lines(string output) => output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -49,18 +54,25 @@ static partial class PublishWarnings
     [GeneratedRegex(@"^\s*(?<path>.+?)\(\d+(,\d+)*\): ")]
     private static partial Regex WarningFilePath();
 
-    // ILLink can report a Core member without a source location or attribute it to a source package.
     [GeneratedRegex("""
         (?:
             (?:\bNServiceBus\.Core(?:[/\\]|\.dll\b)|fastexpressioncompiler\.internal\.src|particular\.licensing\.sources)
             .*? warning\s IL[23]\d{3}:
-          | ^\s* (?:NServiceBus\.|FastExpressionCompiler\.|Particular\.Licensing\.) .*? :\s*
-            (?:(?:Trim|AOT)\s analysis\s)? warning\s IL[23]\d{3}:
-          | warning\s IL[23]\d{3}: \s* (?:(?:Method|Field|Type)\s+'?)?
-            (?:NServiceBus\.|FastExpressionCompiler\.|Particular\.Licensing\.|Assembly\s 'NServiceBus\.Core')
+          | warning\s IL[23]\d{3}: \s* Assembly\s 'NServiceBus\.Core'
         )
         """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
-    private static partial Regex CoreWarning();
+    private static partial Regex CoreLocationWarning();
+
+    // ILLink and ILC can report a member without a source location, either before or after the warning code.
+    [GeneratedRegex("""
+        (?:
+            ^\s* (?:NServiceBus\.(?!TransactionalSession\.)|FastExpressionCompiler\.|Particular\.Licensing\.) .*? :\s*
+            (?:(?:Trim|AOT)\s analysis\s)? warning\s IL[23]\d{3}:
+          | warning\s IL[23]\d{3}: \s* (?:(?:Method|Field|Type)\s+'?)?
+            (?:NServiceBus\.(?!TransactionalSession\.)|FastExpressionCompiler\.|Particular\.Licensing\.)
+        )
+        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex LocationlessNServiceBusMemberWarning();
 
     // Matches the component's source folders, not the repository name, which also appears in checkout paths.
     [GeneratedRegex("""

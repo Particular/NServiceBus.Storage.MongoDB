@@ -30,10 +30,10 @@ var transport = configuration.UseTransport<LearningTransport>();
 transport.StorageDirectory(storageDirectory);
 transport.Transactions(TransportTransactionMode.ReceiveOnly);
 
-const string databaseName = "TrimmedEndpoint";
 var connectionString = Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString");
 var mongoClient = string.IsNullOrWhiteSpace(connectionString) ? new MongoClient() : new MongoClient(connectionString);
-await mongoClient.DropDatabaseAsync(databaseName);
+await using var temporaryDatabase = new TemporaryDatabase(mongoClient);
+var databaseName = temporaryDatabase.Name;
 var database = mongoClient.GetDatabase(databaseName);
 configuration.UsePersistence<MongoPersistence>()
     .MongoClient(mongoClient)
@@ -137,7 +137,6 @@ finally
 }
 
 var completedSagaRemoved = await database.GetCollection<BsonDocument>("ordersagadata").CountDocumentsAsync(new BsonDocument("OrderId", "order-1")) == 0;
-await mongoClient.DropDatabaseAsync(databaseName);
 
 var startupDiagnosticsVerified = false;
 if (startupDiagnostics is not null)

@@ -41,9 +41,8 @@ configuration.UsePersistence<MongoPersistence>()
     .EnableTransactionalSession();
 configuration.EnableOutbox();
 
-// Only send-only message types need explicit registration: types handled by AddHandler/AddSaga are
-// registered by the generated code, and duplicating them here would mask failures in that automatic path.
-// Duplicate registration must be harmless (first registration wins).
+// Generated code registers handled types; registering them here too would hide failures in that path.
+// The duplicate registration below must be harmless.
 configuration.AddMessageType<OutgoingCommand>();
 configuration.AddMessageType<OutgoingCommand>();
 configuration.AddMessageType<UnobtrusiveCommand>();
@@ -119,9 +118,7 @@ try
     // generated registration is evaluated against the finalized conventions in trimmed and AOT deployments.
     await session.Send<UnobtrusiveCommand>("NonExistentQueue", new UnobtrusiveCommand { SomeValue = "unobtrusive" });
 
-    // The endpoint runs with assembly scanning disabled in a trimmed/AOT application, so strict registered-only
-    // message metadata mode must be active: sending an unregistered message type has to fail with an actionable
-    // error instead of being registered on demand.
+    // With assembly scanning disabled, strict message metadata mode must reject an unregistered message type.
     try
     {
         await session.SendLocal<UnregisteredMessage>(new UnregisteredMessage());

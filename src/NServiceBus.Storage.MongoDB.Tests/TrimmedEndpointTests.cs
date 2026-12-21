@@ -81,9 +81,7 @@ public class TrimmedEndpointTests
             Assert.That(publishResult.Output, Does.Contain("Generating native code"), "Native compilation did not run.");
             PublishWarnings.AssertNoComponentWarnings(publishResult.Output);
 
-            // The sample source must not rely on dynamic code: any IL2026/IL3050 at the sample's own call sites
-            // or in the code generated into it would indicate an intercepted registration fell back to reflection
-            // or keeps members annotated with RequiresUnreferencedCode.
+            // IL2026 or IL3050 in the sample or its generated code means an intercepted registration fell back to reflection.
             var sampleAotWarnings = PublishWarnings.FindConsumerWarnings(publishResult.Output, SampleDirectory, "IL2026", "IL3050");
             var generatedWarnings = PublishWarnings.FindConsumerWarnings(publishResult.Output, Path.Combine(artifacts, "obj", "TrimmedEndpoint"), "IL2026", "IL3050");
             Assert.That(generatedWarnings, Is.Empty);

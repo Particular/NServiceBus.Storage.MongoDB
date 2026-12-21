@@ -161,8 +161,16 @@ public class OutboxSerializationCompatibilityTests
             Assert.That(selected["StorageTransportOperation.Body"].AsString, Is.EqualTo("ReadonlyMemorySerializer`1"));
             Assert.That(selected["StorageTransportOperation.Options"].AsString, Is.EqualTo("DictionaryInterfaceImplementerSerializer`1"));
             Assert.That(selected["StorageTransportOperation.Headers"].AsString, Is.EqualTo("DictionaryInterfaceImplementerSerializer`1"));
-            Assert.That(result["outboxProviderRegistrations"].AsInt32, Is.EqualTo(simulateNativeAot ? 1 : 0));
+            Assert.That(result["outboxProviderRegistered"].AsBoolean, Is.EqualTo(simulateNativeAot));
         }
+    }
+
+    [Test]
+    public async Task Should_register_the_outbox_provider_once_under_concurrent_calls()
+    {
+        var result = await RunIsolated(nameof(OutboxSerializationCompatibilityScenario.ConcurrentProviderRegistration), simulateNativeAot: true);
+
+        Assert.That(result["registrations"].AsInt32, Is.EqualTo(1));
     }
 
     [Test]
@@ -359,16 +367,15 @@ static class OutboxSerializationCompatibilityScenario
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(OutboxStorage.RegisterOutboxClassMappings)));
         _ = OutboxStorage.RegisterOutboxClassMappings();
         var result = BsonSerializer.Deserialize<BsonDocument>(await Exercise(connectionString));
-        result["outboxProviderRegistrations"] = OutboxProviderRegistrations();
+        result["outboxProviderRegistered"] = OutboxSerializationProvider.IsRegistered;
         return result.ToBson();
     }
 
-    // The registry does not expose its providers.
-    static int OutboxProviderRegistrations() =>
-        ((IEnumerable<IBsonSerializationProvider>)typeof(BsonSerializerRegistry)
-            .GetField("_serializationProviders", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(BsonSerializer.SerializerRegistry)!)
-        .Count(provider => provider is OutboxSerializationProvider);
+    public static async Task<byte[]> ConcurrentProviderRegistration(string? _, bool _1)
+    {
+        var registrations = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(OutboxSerializationProvider.EnsureRegistered)));
+        return new BsonDocument("registrations", registrations.Count(registered => registered)).ToBson();
+    }
 
     public static async Task<byte[]> ClassMapsCreatedOnce(string? connectionString, bool simulateNativeAot)
     {

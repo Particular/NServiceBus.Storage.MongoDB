@@ -7,17 +7,29 @@ using global::MongoDB.Bson.Serialization.Serializers;
 // The driver's default providers build these through MakeGenericType. Registered later, this provider is asked before application providers.
 sealed class OutboxSerializationProvider : IRegistryAwareBsonSerializationProvider
 {
-    public static void EnsureRegistered()
+    public static bool EnsureRegistered()
     {
         lock (registrationLock)
         {
             if (registered)
             {
-                return;
+                return false;
             }
 
             BsonSerializer.RegisterSerializationProvider(new OutboxSerializationProvider());
             registered = true;
+            return true;
+        }
+    }
+
+    public static bool IsRegistered
+    {
+        get
+        {
+            lock (registrationLock)
+            {
+                return registered;
+            }
         }
     }
 

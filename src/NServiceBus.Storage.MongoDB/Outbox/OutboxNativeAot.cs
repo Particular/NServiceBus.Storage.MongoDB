@@ -18,7 +18,7 @@ static class OutboxNativeAot
     public static bool RegisterOutboxClassMappings(Func<bool> registerClassMaps)
     {
         // OutboxRecordIdSerializer can look up the OutboxRecordId serializer while the OutboxRecord class map is registered.
-        OutboxSerializationProvider.EnsureRegistered();
+        _ = OutboxSerializationProvider.EnsureRegistered();
 
         var usesDefaultClassMap = registerClassMaps();
 

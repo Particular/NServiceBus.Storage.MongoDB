@@ -8,16 +8,88 @@ using System.Text;
 using System.Threading.Tasks;
 using Extensibility;
 using global::MongoDB.Bson;
+using global::MongoDB.Bson.Serialization;
 using global::MongoDB.Driver;
 using NServiceBus.Outbox;
 using NUnit.Framework;
 
-[TestFixture]
-public class OutboxDocumentFormatTests
+[TestFixture(true)]
+[TestFixture(false)]
+public class OutboxDocumentFormatTests(bool isDynamicCodeSupported)
 {
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
+        // Serialization providers are process-wide, so each OutboxSerializationProvider branch runs against its own copy of the driver and the persistence.
+        var loadContext = new IsolatedLoadContext($"{nameof(OutboxDocumentFormatTests)}({isDynamicCodeSupported})", TestContext.CurrentContext.TestDirectory);
+        scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxDocumentFormatTests).Assembly.Location)
+            .GetType(typeof(OutboxDocumentFormatScenario).FullName, throwOnError: true);
+
+        await Invoke(nameof(OutboxDocumentFormatScenario.SetUp), isDynamicCodeSupported);
+    }
+
+    [OneTimeTearDown]
+    public Task OneTimeTearDown() => Invoke(nameof(OutboxDocumentFormatScenario.TearDown));
+
+    [Test]
+    public async Task Should_store_and_dispatch_the_established_document_format()
+    {
+        var result = await Run(nameof(OutboxDocumentFormatScenario.StoreAndDispatch));
+
+        var stored = result["stored"].AsBsonDocument;
+        Assert.That(stored.ToBson(), Is.EqualTo(OutboxDocumentFormatScenario.StoredDocument("stored").ToBson()), stored.ToJson());
+
+        var dispatched = result["dispatched"].AsBsonDocument;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dispatched.Names, Is.EqualTo(new[] { "_id", "Dispatched", "TransportOperations" }));
+            Assert.That(dispatched["_id"], Is.EqualTo(stored["_id"]));
+            Assert.That(dispatched["Dispatched"].BsonType, Is.EqualTo(BsonType.DateTime));
+            Assert.That(dispatched["TransportOperations"].AsBsonArray, Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task Should_read_and_dispatch_a_document_in_the_established_format()
+    {
+        var result = await Run(nameof(OutboxDocumentFormatScenario.ReadAndDispatchExisting));
+
+        var dispatched = result["dispatched"].AsBsonDocument;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result["receivedOperations"].AsInt32, Is.EqualTo(1));
+            Assert.That(result["messageId"].AsString, Is.EqualTo("op-1"));
+            Assert.That(result["body"].AsString, Is.EqualTo("body"));
+            Assert.That(result["option"].AsString, Is.EqualTo("value"));
+            Assert.That(result["header"].AsString, Is.EqualTo("value"));
+            Assert.That(dispatched["Dispatched"].BsonType, Is.EqualTo(BsonType.DateTime));
+            Assert.That(dispatched["TransportOperations"].AsBsonArray, Is.Empty);
+            Assert.That(result["operationsAfterDispatch"].AsInt32, Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task Should_create_the_cleanup_index_on_the_dispatched_element()
+    {
+        var result = await Run(nameof(OutboxDocumentFormatScenario.CleanupIndex));
+
+        Assert.That(result["key"], Is.EqualTo(new BsonDocument("Dispatched", 1)));
+    }
+
+    Task Invoke(string method, params object[] arguments) => (Task)scenarioType.GetMethod(method).Invoke(null, arguments);
+
+    async Task<BsonDocument> Run(string method) =>
+        BsonSerializer.Deserialize<BsonDocument>(await (Task<byte[]>)scenarioType.GetMethod(method).Invoke(null, []));
+
+    Type scenarioType;
+}
+
+static class OutboxDocumentFormatScenario
+{
+    public static async Task SetUp(bool isDynamicCodeSupported)
+    {
+        OutboxSerializationProvider.EnsureRegistered(isDynamicCodeSupported);
+
         databaseName = $"Test_{DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture)}";
 
         await OutboxInstaller.CreateInfrastructureForOutboxTypes(ClientProvider.Client, databaseName, MongoPersistence.DefaultDatabaseSettings,
@@ -31,11 +103,9 @@ public class OutboxDocumentFormatTests
             CollectionNamingConvention, MongoPersistence.DefaultTransactionTimeout);
     }
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown() => await ClientProvider.Client.DropDatabaseAsync(databaseName);
+    public static Task TearDown() => ClientProvider.Client.DropDatabaseAsync(databaseName);
 
-    [Test]
-    public async Task Should_store_and_dispatch_the_established_document_format()
+    public static async Task<byte[]> StoreAndDispatch()
     {
         var context = new ContextBag();
         var operation = new TransportOperation("op-1", new Transport.DispatchProperties { ["option"] = "value" }, Encoding.UTF8.GetBytes("body"),
@@ -48,59 +118,47 @@ public class OutboxDocumentFormatTests
         }
 
         var stored = await FindRaw("stored");
-        Assert.That(stored.ToBson(), Is.EqualTo(StoredDocument("stored").ToBson()), stored.ToJson());
 
         await persister.SetAsDispatched("stored", context);
 
-        var dispatched = await FindRaw("stored");
-        using (Assert.EnterMultipleScope())
+        return new BsonDocument
         {
-            Assert.That(dispatched.Names, Is.EqualTo(new[] { "_id", "Dispatched", "TransportOperations" }));
-            Assert.That(dispatched["_id"], Is.EqualTo(stored["_id"]));
-            Assert.That(dispatched["Dispatched"].BsonType, Is.EqualTo(BsonType.DateTime));
-            Assert.That(dispatched["TransportOperations"].AsBsonArray, Is.Empty);
-        }
+            { "stored", stored },
+            { "dispatched", await FindRaw("stored") }
+        }.ToBson();
     }
 
-    [Test]
-    public async Task Should_read_and_dispatch_a_document_in_the_established_format()
+    public static async Task<byte[]> ReadAndDispatchExisting()
     {
         var context = new ContextBag();
         await outboxCollection.InsertOneAsync(StoredDocument("existing"));
 
         var received = await persister.Get("existing", context);
-
-        Assert.That(received, Is.Not.Null);
-        var operation = received.TransportOperations.Single();
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(operation.MessageId, Is.EqualTo("op-1"));
-            Assert.That(Encoding.UTF8.GetString(operation.Body.Span), Is.EqualTo("body"));
-            Assert.That(operation.Options["option"], Is.EqualTo("value"));
-            Assert.That(operation.Headers["header"], Is.EqualTo("value"));
-        }
+        var operation = received.TransportOperations.First();
 
         await persister.SetAsDispatched("existing", context);
 
-        var dispatched = await FindRaw("existing");
-        using (Assert.EnterMultipleScope())
+        return new BsonDocument
         {
-            Assert.That(dispatched["Dispatched"].BsonType, Is.EqualTo(BsonType.DateTime));
-            Assert.That(dispatched["TransportOperations"].AsBsonArray, Is.Empty);
-            Assert.That((await persister.Get("existing", context)).TransportOperations, Is.Empty);
-        }
+            { "receivedOperations", received.TransportOperations.Length },
+            { "messageId", operation.MessageId },
+            { "body", Encoding.UTF8.GetString(operation.Body.Span) },
+            { "option", operation.Options["option"] },
+            { "header", operation.Headers["header"] },
+            { "dispatched", await FindRaw("existing") },
+            { "operationsAfterDispatch", (await persister.Get("existing", context)).TransportOperations.Length }
+        }.ToBson();
     }
 
-    [Test]
-    public async Task Should_create_the_cleanup_index_on_the_dispatched_element()
+    public static async Task<byte[]> CleanupIndex()
     {
         var indexes = await (await outboxCollection.Indexes.ListAsync()).ToListAsync();
         var cleanupIndex = indexes.Single(index => index["name"] == OutboxInstaller.OutboxCleanupIndexName);
 
-        Assert.That(cleanupIndex["key"], Is.EqualTo(new BsonDocument("Dispatched", 1)));
+        return new BsonDocument("key", cleanupIndex["key"]).ToBson();
     }
 
-    static BsonDocument StoredDocument(string messageId) => new()
+    public static BsonDocument StoredDocument(string messageId) => new()
     {
         { "_id", new BsonDocument { { "pk", "partition" }, { "mid", messageId } } },
         { "Dispatched", BsonNull.Value },
@@ -118,13 +176,13 @@ public class OutboxDocumentFormatTests
         }
     };
 
-    Task<BsonDocument> FindRaw(string messageId) =>
+    static Task<BsonDocument> FindRaw(string messageId) =>
         outboxCollection.Find(new BsonDocument("_id.mid", messageId)).SingleAsync();
 
     static string CollectionNamingConvention(Type type) => type.Name.ToLower();
 
-    string databaseName;
-    IMongoCollection<BsonDocument> outboxCollection;
-    OutboxPersister persister;
-    OutboxTransactionFactory transactionFactory;
+    static string databaseName;
+    static IMongoCollection<BsonDocument> outboxCollection;
+    static OutboxPersister persister;
+    static OutboxTransactionFactory transactionFactory;
 }

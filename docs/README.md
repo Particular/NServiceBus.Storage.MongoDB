@@ -60,6 +60,10 @@ For saga data types the BSON serializer has been configured to ignore missing pr
 
 Outbox cleanup is performed using a [time to live index](https://docs.mongodb.com/manual/core/index-ttl/). The index is created, or in the case of a changed TTL value recreated, on startup.
 
+#### Outbox Serialization
+
+The outbox registers a process-wide BSON serialization provider that builds the serializers for its record types without reflection, because Native AOT cannot build them through `MakeGenericType`. When dynamic code is supported, the provider leaves `DateTime?` and `ReadOnlyMemory<byte>` to the driver's default providers. The registry consults providers only for types without a registered serializer, so a serializer registered with `BsonSerializer.RegisterSerializer` before the endpoint starts takes precedence.
+
 #### Outbox Transaction
 
 Outbox transactions are a wrapper around `StorageSession`, taking control of the session's commit and dispose actions.

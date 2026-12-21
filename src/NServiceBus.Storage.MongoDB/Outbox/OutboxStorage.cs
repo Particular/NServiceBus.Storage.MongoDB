@@ -58,14 +58,13 @@ sealed class OutboxStorage : Feature
         // and treat the entire tree as custom.
         var usesDefaultClassMap = true;
 
+        // OutboxRecordIdSerializer looks up the OutboxRecordId serializer when the OutboxRecord class map is registered.
+        OutboxSerializationProvider.EnsureRegistered();
+
         if (!TryRegisterOutboxRecordId())
         {
             usesDefaultClassMap = false;
         }
-
-        // The default serialization provider creates class map serializers through reflection over generic types, which fails under Native AOT.
-        // OutboxRecordIdSerializer looks up the OutboxRecordId serializer, so it is registered before the OutboxRecord class map.
-        TryRegisterClassMapSerializer<OutboxRecordId>();
 
         if (!TryRegisterOutboxRecord())
         {
@@ -77,15 +76,8 @@ sealed class OutboxStorage : Feature
             usesDefaultClassMap = false;
         }
 
-        TryRegisterClassMapSerializer<StorageTransportOperation>();
-        TryRegisterClassMapSerializer<OutboxRecord>();
-
         return usesDefaultClassMap;
     }
-
-    // Uses the registered class map, which can be the user's, and keeps any serializer that is already registered for the type.
-    static void TryRegisterClassMapSerializer<T>() =>
-        _ = BsonSerializer.TryRegisterSerializer(new BsonClassMapSerializer<T>(BsonClassMap.LookupClassMap(typeof(T))));
 
     static bool TryRegisterOutboxRecordId() => BsonClassMap.TryRegisterClassMap<OutboxRecordId>(cm =>
     {
@@ -94,12 +86,11 @@ sealed class OutboxStorage : Feature
         cm.MapMember(x => x.MessageId).SetElementName("mid");
     });
 
-    // Member serializers are set before AutoMap so that its conventions do not resolve them through the default serialization provider.
     static bool TryRegisterOutboxRecord() => BsonClassMap.TryRegisterClassMap<OutboxRecord>(cm =>
     {
         cm.MapIdMember(x => x.Id).SetSerializer(new OutboxRecordIdSerializer());
-        cm.MapMember(x => x.Dispatched).SetSerializer(new NullableSerializer<DateTime>(BsonSerializer.SerializerRegistry));
-        cm.MapMember(x => x.TransportOperations).SetSerializer(new ArraySerializer<StorageTransportOperation>(BsonSerializer.SerializerRegistry));
+        cm.MapMember(x => x.Dispatched);
+        cm.MapMember(x => x.TransportOperations);
         cm.AutoMap();
     });
 
@@ -108,7 +99,7 @@ sealed class OutboxStorage : Feature
         cm.MapMember(c => c.MessageId);
         cm.MapMember(c => c.Options)
             .SetSerializer(new DictionaryInterfaceImplementerSerializer<Dictionary<string, string>>(DictionaryRepresentation.ArrayOfDocuments));
-        cm.MapMember(c => c.Body).SetSerializer(new ReadonlyMemorySerializer<byte>());
+        cm.MapMember(c => c.Body);
         cm.MapMember(c => c.Headers)
             .SetSerializer(new DictionaryInterfaceImplementerSerializer<Dictionary<string, string>>(DictionaryRepresentation.ArrayOfDocuments));
         cm.AutoMap();

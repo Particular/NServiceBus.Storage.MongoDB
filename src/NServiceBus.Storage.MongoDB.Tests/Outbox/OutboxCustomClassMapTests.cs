@@ -5,9 +5,6 @@ namespace NServiceBus.Storage.MongoDB.Tests;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Reflection;
-using System.Runtime.Loader;
 using System.Text;
 using System.Threading.Tasks;
 using Extensibility;
@@ -25,8 +22,8 @@ public class OutboxCustomClassMapTests
     [Test]
     public async Task Should_use_element_names_from_user_registered_class_maps()
     {
-        // BSON class maps are process-wide and ClientProvider registers the default outbox maps, so the scenario loads its own copy of the driver and the persistence.
-        var loadContext = new IsolatedLoadContext(TestContext.CurrentContext.TestDirectory);
+        // ClientProvider registers the default outbox maps in the default load context.
+        var loadContext = new IsolatedLoadContext(nameof(OutboxCustomClassMapTests), TestContext.CurrentContext.TestDirectory);
         var scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxCustomClassMapTests).Assembly.Location)
             .GetType(typeof(CustomOutboxClassMapScenario).FullName!, throwOnError: true)!;
         var run = scenarioType.GetMethod(nameof(CustomOutboxClassMapScenario.Run))!;
@@ -49,14 +46,6 @@ public class OutboxCustomClassMapTests
             Assert.That(dispatched["ops"].AsBsonArray, Is.Empty);
             Assert.That(result["dispatchedOperations"].AsInt32, Is.Zero);
         }
-    }
-
-    sealed class IsolatedLoadContext(string directory) : AssemblyLoadContext(nameof(OutboxCustomClassMapTests))
-    {
-        protected override Assembly? Load(AssemblyName assemblyName) =>
-            assemblyName.Name is "MongoDB.Bson" or "MongoDB.Driver" or "NServiceBus.Storage.MongoDB"
-                ? LoadFromAssemblyPath(Path.Combine(directory, assemblyName.Name + ".dll"))
-                : null;
     }
 }
 

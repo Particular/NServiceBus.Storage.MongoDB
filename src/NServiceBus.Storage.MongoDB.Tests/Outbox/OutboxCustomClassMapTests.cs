@@ -24,11 +24,19 @@ public class OutboxCustomClassMapTests
     {
         // ClientProvider registers the default outbox maps in the default load context.
         var loadContext = new IsolatedLoadContext(nameof(OutboxCustomClassMapTests), TestContext.CurrentContext.TestDirectory);
-        var scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxCustomClassMapTests).Assembly.Location)
-            .GetType(typeof(CustomOutboxClassMapScenario).FullName!, throwOnError: true)!;
-        var run = scenarioType.GetMethod(nameof(CustomOutboxClassMapScenario.Run))!;
+        BsonDocument result;
+        try
+        {
+            var scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxCustomClassMapTests).Assembly.Location)
+                .GetType(typeof(CustomOutboxClassMapScenario).FullName!, throwOnError: true)!;
+            var run = scenarioType.GetMethod(nameof(CustomOutboxClassMapScenario.Run))!;
 
-        var result = BsonDocument.Parse(await (Task<string>)run.Invoke(null, [Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString")])!);
+            result = BsonDocument.Parse(await (Task<string>)run.Invoke(null, [Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString")])!);
+        }
+        finally
+        {
+            loadContext.Unload();
+        }
 
         var stored = result["stored"].AsBsonDocument;
         var dispatched = result["dispatched"].AsBsonDocument;

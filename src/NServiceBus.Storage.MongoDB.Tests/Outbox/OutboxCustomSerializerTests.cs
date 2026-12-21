@@ -49,12 +49,19 @@ public class OutboxCustomSerializerTests
     static async Task<BsonDocument> RunIsolated(string scenario, params object[] arguments)
     {
         var loadContext = new IsolatedLoadContext(nameof(OutboxCustomSerializerTests), TestContext.CurrentContext.TestDirectory);
-        var scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxCustomSerializerTests).Assembly.Location)
-            .GetType(typeof(CustomOutboxSerializerScenario).FullName!, throwOnError: true)!;
-        var run = scenarioType.GetMethod(scenario, BindingFlags.Public | BindingFlags.Static)!;
-        var connectionString = Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString");
+        try
+        {
+            var scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxCustomSerializerTests).Assembly.Location)
+                .GetType(typeof(CustomOutboxSerializerScenario).FullName!, throwOnError: true)!;
+            var run = scenarioType.GetMethod(scenario, BindingFlags.Public | BindingFlags.Static)!;
+            var connectionString = Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString");
 
-        return BsonDocument.Parse(await (Task<string>)run.Invoke(null, [connectionString, .. arguments])!);
+            return BsonDocument.Parse(await (Task<string>)run.Invoke(null, [connectionString, .. arguments])!);
+        }
+        finally
+        {
+            loadContext.Unload();
+        }
     }
 }
 

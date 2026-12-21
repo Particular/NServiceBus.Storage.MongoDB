@@ -216,12 +216,19 @@ public class OutboxSerializationCompatibilityTests
     static async Task<BsonDocument> RunIsolated(string scenario, bool simulateNativeAot)
     {
         var loadContext = new IsolatedLoadContext($"{scenario}({simulateNativeAot})", TestContext.CurrentContext.TestDirectory);
-        var scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxSerializationCompatibilityTests).Assembly.Location)
-            .GetType(typeof(OutboxSerializationCompatibilityScenario).FullName!, throwOnError: true)!;
-        var run = scenarioType.GetMethod(scenario, BindingFlags.Public | BindingFlags.Static)!;
-        var connectionString = Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString");
+        try
+        {
+            var scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxSerializationCompatibilityTests).Assembly.Location)
+                .GetType(typeof(OutboxSerializationCompatibilityScenario).FullName!, throwOnError: true)!;
+            var run = scenarioType.GetMethod(scenario, BindingFlags.Public | BindingFlags.Static)!;
+            var connectionString = Environment.GetEnvironmentVariable("NServiceBusStorageMongoDB_ConnectionString");
 
-        return BsonSerializer.Deserialize<BsonDocument>(await (Task<byte[]>)run.Invoke(null, [connectionString, simulateNativeAot])!);
+            return BsonSerializer.Deserialize<BsonDocument>(await (Task<byte[]>)run.Invoke(null, [connectionString, simulateNativeAot])!);
+        }
+        finally
+        {
+            loadContext.Unload();
+        }
     }
 }
 

@@ -21,7 +21,7 @@ public class OutboxDocumentFormatTests(bool isDynamicCodeSupported)
     public async Task OneTimeSetUp()
     {
         // Class maps, serializers and providers are process-wide, so each path runs against its own copy of the driver and the persistence.
-        var loadContext = new IsolatedLoadContext($"{nameof(OutboxDocumentFormatTests)}({isDynamicCodeSupported})", TestContext.CurrentContext.TestDirectory);
+        loadContext = new IsolatedLoadContext($"{nameof(OutboxDocumentFormatTests)}({isDynamicCodeSupported})", TestContext.CurrentContext.TestDirectory);
         scenarioType = loadContext.LoadFromAssemblyPath(typeof(OutboxDocumentFormatTests).Assembly.Location)
             .GetType(typeof(OutboxDocumentFormatScenario).FullName, throwOnError: true);
 
@@ -29,7 +29,17 @@ public class OutboxDocumentFormatTests(bool isDynamicCodeSupported)
     }
 
     [OneTimeTearDown]
-    public Task OneTimeTearDown() => Invoke(nameof(OutboxDocumentFormatScenario.TearDown));
+    public async Task OneTimeTearDown()
+    {
+        try
+        {
+            await Invoke(nameof(OutboxDocumentFormatScenario.TearDown));
+        }
+        finally
+        {
+            loadContext.Unload();
+        }
+    }
 
     [Test]
     public async Task Should_store_and_dispatch_the_established_document_format()
@@ -81,6 +91,7 @@ public class OutboxDocumentFormatTests(bool isDynamicCodeSupported)
     async Task<BsonDocument> Run(string method) =>
         BsonSerializer.Deserialize<BsonDocument>(await (Task<byte[]>)scenarioType.GetMethod(method).Invoke(null, []));
 
+    IsolatedLoadContext loadContext;
     Type scenarioType;
 }
 

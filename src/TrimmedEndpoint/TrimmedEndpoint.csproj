@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NServiceBus.Storage.MongoDB\NServiceBus.Storage.MongoDB.csproj" />
+    <ProjectReference Include="..\NServiceBus.Storage.MongoDB.TransactionalSession\NServiceBus.Storage.MongoDB.TransactionalSession.csproj" />
   </ItemGroup>
 
   <ItemGroup>

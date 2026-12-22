@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using global::MongoDB.Bson;
@@ -57,7 +58,7 @@ sealed class OutboxInstaller(IReadOnlySettings settings, IMongoClientProvider cl
         }
 
         var indexModel = new CreateIndexModel<OutboxRecord>(
-            Builders<OutboxRecord>.IndexKeys.Ascending(record => record.Dispatched),
+            CleanupIndexKeys(),
             new CreateIndexOptions
             {
                 ExpireAfter = timeToKeepOutboxDeduplicationData,
@@ -67,6 +68,21 @@ sealed class OutboxInstaller(IReadOnlySettings settings, IMongoClientProvider cl
 
         await outboxCollection.Indexes.CreateOneAsync(indexModel, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    static IndexKeysDefinition<OutboxRecord> CleanupIndexKeys()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return OutboxNativeAot.CleanupIndexKeys();
+        }
+
+        if (OutboxNativeAot.ForceForTesting)
+        {
+            return OutboxNativeAot.CleanupIndexKeys();
+        }
+
+        return Builders<OutboxRecord>.IndexKeys.Ascending(record => record.Dispatched);
     }
 
     internal const string OutboxCleanupIndexName = "OutboxCleanup";

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Features;
 using global::MongoDB.Bson.Serialization;
 using global::MongoDB.Bson.Serialization.Options;
@@ -47,17 +48,27 @@ sealed class OutboxStorage : Feature
             context.AddInstaller<OutboxInstaller>();
         }
 
-        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.Outbox", new
-        {
-            UsesDefaultClassMap = usesDefaultClassMap,
-#pragma warning disable IDE0037
-            TimeToKeepDeduplicationData = configuration.TimeToKeepDeduplicationData,
-#pragma warning restore IDE0037
-            UsesReadFallback = configuration.ReadFallbackEnabled
-        });
+        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.Outbox",
+            new OutboxStartupDiagnostics(usesDefaultClassMap, configuration.TimeToKeepDeduplicationData, configuration.ReadFallbackEnabled),
+            StartupDiagnosticsJsonContext.Default.OutboxStartupDiagnostics);
     }
 
     internal static bool RegisterOutboxClassMappings()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return OutboxNativeAot.RegisterOutboxClassMappings(RegisterClassMaps);
+        }
+
+        if (OutboxNativeAot.ForceForTesting)
+        {
+            return OutboxNativeAot.RegisterOutboxClassMappings(RegisterClassMaps);
+        }
+
+        return RegisterClassMaps();
+    }
+
+    static bool RegisterClassMaps()
     {
         // If any of the class maps are already registered, then we assume that the user has provided their own custom class maps
         // and treat the entire tree as custom.

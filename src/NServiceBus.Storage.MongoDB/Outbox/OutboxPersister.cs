@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Extensibility;
@@ -21,7 +22,7 @@ class OutboxPersister : IOutboxStorage
         this.readFallbackEnabled = readFallbackEnabled;
     }
 
-    public async Task<OutboxMessage> Get(string messageId, ContextBag context,
+    public async Task<OutboxMessage?> Get(string messageId, ContextBag context,
         CancellationToken cancellationToken = default)
     {
         var outboxRecordId = CreateOutboxRecordId(messageId);
@@ -39,8 +40,8 @@ class OutboxPersister : IOutboxStorage
 
         return outboxRecord != null
             ? new OutboxMessage(outboxRecordId.MessageId,
-                outboxRecord.TransportOperations?.Select(op => op.ToTransportType()).ToArray())
-            : null!;
+                outboxRecord.TransportOperations?.Select(op => op.ToTransportType()).ToArray() ?? [])
+            : null;
     }
 
     OutboxRecordId CreateOutboxRecordId(string messageId) => new() { MessageId = messageId, PartitionKey = partitionKey };
@@ -67,9 +68,7 @@ class OutboxPersister : IOutboxStorage
     public async Task SetAsDispatched(string messageId, ContextBag context,
         CancellationToken cancellationToken = default)
     {
-        var update = Builders<OutboxRecord>.Update
-            .Set(record => record.TransportOperations, [])
-            .CurrentDate(record => record.Dispatched);
+        var update = SetAsDispatchedUpdate();
 
         var outboxRecordId = CreateOutboxRecordId(messageId);
 
@@ -95,7 +94,37 @@ class OutboxPersister : IOutboxStorage
     static FilterDefinition<OutboxRecord> ByMessageId(string messageId) => Builders<OutboxRecord>.Filter.Eq("_id", messageId);
 
     // Filters by the later introduced structured ID
-    static FilterDefinition<OutboxRecord> ByOutboxRecordId(OutboxRecordId outboxRecordId) => Builders<OutboxRecord>.Filter.Eq(r => r.Id, outboxRecordId);
+    static FilterDefinition<OutboxRecord> ByOutboxRecordId(OutboxRecordId outboxRecordId)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return OutboxNativeAot.ByOutboxRecordId(outboxRecordId);
+        }
+
+        if (OutboxNativeAot.ForceForTesting)
+        {
+            return OutboxNativeAot.ByOutboxRecordId(outboxRecordId);
+        }
+
+        return Builders<OutboxRecord>.Filter.Eq(r => r.Id, outboxRecordId);
+    }
+
+    static UpdateDefinition<OutboxRecord> SetAsDispatchedUpdate()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return OutboxNativeAot.SetAsDispatchedUpdate();
+        }
+
+        if (OutboxNativeAot.ForceForTesting)
+        {
+            return OutboxNativeAot.SetAsDispatchedUpdate();
+        }
+
+        return Builders<OutboxRecord>.Update
+            .Set(record => record.TransportOperations, [])
+            .CurrentDate(record => record.Dispatched);
+    }
 
     readonly OutboxTransactionFactory outboxTransactionFactory;
     readonly IMongoCollection<OutboxRecord> outboxRecordCollection;

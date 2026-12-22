@@ -16,7 +16,7 @@ This repository implements MongoDB persistence for NServiceBus sagas and the Out
 
 - [MongoDB Transactions](#mongodb-transactions) and [MongoDB Server Sessions](#mongodb-server-sessions): why the persister uses transactions and sessions.
 - [Sagas](#sagas): collection naming and optimistic concurrency.
-- [Outbox](#outbox): cleanup and transaction handling.
+- [Outbox](outbox.md): how outbox records are cleaned up, serialized on JIT and under Native AOT, and committed.
 
 ### MongoDB Transactions
 
@@ -53,16 +53,6 @@ In order to support compatibility with the `NServiceBus.MongoDB` and `NServiceBu
 ### Serialization
 
 For saga data types the BSON serializer has been configured to ignore missing properties on the target C# class. This allows saga data types to drop properties without errors, including allowing backwards compatibility with the `NServiceBus.MongoDB` and `NServiceBus.Persistence.MongoDB` community projects.
-
-### Outbox
-
-#### Cleanup
-
-Outbox cleanup is performed using a [time to live index](https://docs.mongodb.com/manual/core/index-ttl/). The index is created, or in the case of a changed TTL value recreated, on startup.
-
-#### Outbox Transaction
-
-Outbox transactions are a wrapper around `StorageSession`, taking control of the session's commit and dispose actions.
 
 ## Upstream contracts
 

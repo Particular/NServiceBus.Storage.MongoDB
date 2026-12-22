@@ -1,0 +1,18 @@
+The following AOT and trimming warnings are present in NServiceBus.Storage.MongoDB.
+A change to this list means a dependency, most likely MongoDB.Driver, changed its AOT compatibility.
+-----
+
+CSC
+  IL2125: Referenced assembly 'DnsClient' is not built with `true` and may not be compatible with trimming.
+  IL2125: Referenced assembly 'MongoDB.Bson' is not built with `true` and may not be compatible with trimming.
+  IL2125: Referenced assembly 'MongoDB.Driver' is not built with `true` and may not be compatible with trimming.
+  IL2125: Referenced assembly 'NServiceBus.MessageInterfaces' is not built with `true` and may not be compatible with trimming.
+  IL2125: Referenced assembly 'Particular.Obsoletes.Attributes' is not built with `true` and may not be compatible with trimming.
+  IL2125: Referenced assembly 'ZstdSharp' is not built with `true` and may not be compatible with trimming.
+  IL3058: Referenced assembly 'DnsClient' is not built with `true` and may not be compatible with AOT.
+  IL3058: Referenced assembly 'MongoDB.Bson' is not built with `true` and may not be compatible with AOT.
+  IL3058: Referenced assembly 'MongoDB.Driver' is not built with `true` and may not be compatible with AOT.
+  IL3058: Referenced assembly 'NServiceBus.MessageInterfaces' is not built with `true` and may not be compatible with AOT.
+  IL3058: Referenced assembly 'Particular.Obsoletes.Attributes' is not built with `true` and may not be compatible with AOT.
+  IL3058: Referenced assembly 'Snappier' is not built with `true` and may not be compatible with AOT.
+  IL3058: Referenced assembly 'ZstdSharp' is not built with `true` and may not be compatible with AOT.

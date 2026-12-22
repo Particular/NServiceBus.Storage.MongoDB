@@ -30,10 +30,9 @@ class SynchronizedStorage : Feature
             useTransactions = true;
         }
 
-        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.StorageSession", new
-        {
-            UseTransaction = useTransactions
-        });
+        context.Settings.AddStartupDiagnosticsSection("NServiceBus.Storage.MongoDB.StorageSession",
+            new StorageSessionStartupDiagnostics(useTransactions),
+            StartupDiagnosticsJsonContext.Default.StorageSessionStartupDiagnostics);
 
         context.RegisterStartupTask(sp => new VerifyClusterDetails(sp.GetRequiredService<IMongoClientProvider>(), databaseName, useTransactions));
 

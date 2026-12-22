@@ -1,0 +1,5 @@
+<linker>
+  <assembly fullname="MongoDB.Bson">
+    <namespace fullname="MongoDB.Bson.Serialization.Serializers" />
+  </assembly>
+</linker>

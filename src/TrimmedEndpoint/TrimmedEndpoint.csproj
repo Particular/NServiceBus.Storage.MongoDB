@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <!-- Temporary -->
-    <PackageReference Include="NServiceBus" Version="10.3.0-alpha.4" />
+    <PackageReference Include="NServiceBus" Version="10.3.0-alpha.8" />
   </ItemGroup>
 
   <ItemGroup>
